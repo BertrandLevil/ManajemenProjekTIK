@@ -1,40 +1,23 @@
-function escapeProfileValue(value) {
-    return String(value).replace(/[&<>"']/g, (character) => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;"
-    })[character]);
-}
+const API_BASE =
+    window.location.protocol === "file:"
+        ? "http://localhost:8080"
+        : "";
+
+const DEFAULT_AVATAR = "../assets/default-avatar.png";
 
 export function frontProfile() {
     const app = document.getElementById("app");
     if (!app) return;
 
     const email = localStorage.getItem("comicid_logged_in_email");
-    const userId = parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
-    const username = localStorage.getItem(`comicid_username_${email}`) || "Pengguna ComicID";
-    const photo = localStorage.getItem(`comicid_profile_photo_${email}`
-        ) || "../assets/default-avatar.png";
+    const userId = parseInt(
+        localStorage.getItem("comicid_user_id") || "0",
+        10
+    );
 
-    // Ambil foto profil terbaru dari backend database ComicID (tabel profil)
-    if (userId > 0) {
-        const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
-        fetch(`${apiBase}/api/user/avatar?user_id=${userId}`)
-            .then(res => res.json())
-            .then(data => {
-                if (data && data.success && data.path_file) {
-                    const previewEl = document.getElementById("profile-preview");
-                    if (previewEl && data.path_file !== previewEl.src) {
-                        previewEl.src = data.path_file;
-                        if (data.is_custom) {
-                            localStorage.setItem(`comicid_profile_photo_${email}`, data.path_file);
-                        }
-                    }
-                }
-            })
-            .catch(err => console.warn("Sinkronisasi avatar profil gagal:", err));
+    if (!userId || userId <= 0) {
+        window.location.href = "login.html";
+        return;
     }
 
     app.innerHTML = `
@@ -46,7 +29,7 @@ export function frontProfile() {
                 aria-label="Ganti tema"
                 title="Ganti tema"
             >
-                    <span class="theme-icon"></span>
+                <span class="theme-icon"></span>
             </button>
 
             <section class="profile-card">
@@ -63,7 +46,7 @@ export function frontProfile() {
                     <img
                         id="profile-preview"
                         class="profile-page-avatar"
-                        src="${photo}"
+                        src="${DEFAULT_AVATAR}"
                         alt="Foto profil"
                     >
 
@@ -102,11 +85,11 @@ export function frontProfile() {
                     <input
                         id="profile-username"
                         type="text"
-                        value="${escapeProfileValue(username)}"
                         minlength="3"
                         maxlength="30"
-                        placeholder="Masukkan nama pengguna"
+                        placeholder="Memuat nama pengguna..."
                         required
+                        disabled
                     >
 
                     <p
@@ -119,6 +102,8 @@ export function frontProfile() {
                     <button
                         type="submit"
                         class="signup-button auth-submit"
+                        id="profile-save"
+                        disabled
                     >
                         Simpan Perubahan
                     </button>
@@ -137,94 +122,161 @@ export function frontProfile() {
 
     const form = document.getElementById("profile-form");
     const message = document.getElementById("profile-message");
+    const usernameInput = document.getElementById("profile-username");
+    const saveButton = document.getElementById("profile-save");
     const photoInput = document.getElementById("profile-photo-input");
     const preview = document.getElementById("profile-preview");
-    const removePhotoButton = document.getElementById("remove-profile-photo");
-
-    removePhotoButton.addEventListener("click", async () => {
-        const email = localStorage.getItem("comicid_logged_in_email");
-        const userId = parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
-
-        localStorage.removeItem(`comicid_profile_photo_${email}`);
-        preview.src = "../assets/default-avatar.png";
-        photoInput.value = "";
-
-        if (userId > 0) {
-            try {
-                const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
-                await fetch(`${apiBase}/api/user/avatar?user_id=${userId}`, { method: "DELETE" });
-            } catch (err) {
-                console.warn("Gagal menghapus avatar di server:", err);
-            }
-        }
-
-        showMessage("Foto profil dikembalikan ke foto default.");
-    });
+    const removePhotoButton = document.getElementById(
+        "remove-profile-photo"
+    );
 
     function showMessage(text) {
         message.textContent = text;
         message.hidden = false;
     }
 
-    photoInput.addEventListener("change", () => {
-        const file = photoInput.files[0];
-        if (!file) return;
+    function hideMessage() {
+        message.textContent = "";
+        message.hidden = true;
+    }
 
-        const allowedTypes = [
-            "image/jpeg",
-            "image/png",
-            "image/webp"
-        ];
+    async function getJSON(url, options = {}) {
+        const response = await fetch(url, options);
 
-        if (!allowedTypes.includes(file.type)) {
-            showMessage("Format foto harus JPG, PNG, atau WEBP.");
-            photoInput.value = "";
-            return;
+        let data;
+
+        try {
+            data = await response.json();
+        } catch {
+            throw new Error("Respons server tidak valid.");
         }
 
-        if (file.size > 1024 * 1024) {
-            showMessage("Ukuran foto maksimal 1 MB.");
-            photoInput.value = "";
-            return;
+        if (!response.ok || !data.success) {
+            throw new Error(
+                data.message || "Permintaan ke server gagal."
+            );
         }
 
-        const reader = new FileReader();
+        return data;
+    }
 
-        reader.onload = async () => {
-            try {
-                const email = localStorage.getItem("comicid_logged_in_email");
-                const userId = parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
-                localStorage.setItem(`comicid_profile_photo_${email}`, reader.result);
+    async function loadUserProfile() {
+        try {
+            const data = await getJSON(
+                `${API_BASE}/api/user/profile?id=${userId}`
+            );
 
-                preview.src = reader.result;
-
-                if (userId > 0) {
-                    const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
-                    fetch(`${apiBase}/api/user/avatar`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ user_id: userId, path_file: reader.result })
-                    }).catch(err => console.warn("Gagal simpan foto ke server:", err));
-                }
-
-                showMessage("Foto profil berhasil diganti.");
-            } catch {
-                showMessage(
-                    "Foto gagal disimpan. Coba gambar yang lebih kecil."
-                );
+            if (!data.data) {
+                throw new Error("Data profil tidak ditemukan.");
             }
-        };
 
-        reader.readAsDataURL(file);
+            usernameInput.value = data.data.username || "";
+            usernameInput.disabled = false;
+            saveButton.disabled = false;
+
+        } catch (error) {
+            console.error("Gagal mengambil profil:", error);
+            showMessage(
+                error.message || "Gagal mengambil data profil."
+            );
+        }
+    }
+
+    async function loadProfileAvatar() {
+        try {
+            const data = await getJSON(
+                `${API_BASE}/api/user/avatar?user_id=${userId}`
+            );
+
+            preview.src = data.path_file || DEFAULT_AVATAR;
+
+            if (!data.is_custom) {
+                preview.src = DEFAULT_AVATAR;
+            }
+
+        } catch (error) {
+            console.error("Gagal mengambil avatar:", error);
+            preview.src = DEFAULT_AVATAR;
+        }
+    }
+
+    removePhotoButton.addEventListener("click", async () => {
+        hideMessage();
+        removePhotoButton.disabled = true;
+
+        try {
+            await getJSON(
+                `${API_BASE}/api/user/avatar?user_id=${userId}`,
+                { method: "DELETE" }
+            );
+
+            preview.src = DEFAULT_AVATAR;
+            photoInput.value = "";
+
+            showMessage(
+                "Foto profil berhasil dikembalikan ke foto default."
+            );
+
+        } catch (error) {
+            console.error("Gagal menghapus avatar:", error);
+            showMessage(
+                error.message || "Gagal menghapus foto profil."
+            );
+
+        } finally {
+            removePhotoButton.disabled = false;
+        }
     });
+
+    
+photoInput.addEventListener("change", () => {
+    const file = photoInput.files?.[0];
+    if (!file) return;
+
+    const allowedTypes = [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+        showMessage("Format foto harus JPG, PNG, atau WEBP.");
+        photoInput.value = "";
+        return;
+    }
+
+    if (file.size > 1024 * 1024) {
+        showMessage("Ukuran foto maksimal 1 MB.");
+        photoInput.value = "";
+        return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+        if (typeof reader.result !== "string") {
+            showMessage("Foto gagal dibaca.");
+            return;
+        }
+
+        preview.src = reader.result;
+        showMessage("Pratinjau foto berhasil diperbarui.");
+    };
+
+    reader.onerror = () => {
+        showMessage("Foto gagal dibaca. Silakan coba lagi.");
+        photoInput.value = "";
+    };
+
+    reader.readAsDataURL(file);
+});
+
 
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        message.hidden = true;
+        hideMessage();
 
-        const newUsername = document
-            .getElementById("profile-username")
-            .value.trim();
+        const newUsername = usernameInput.value.trim();
 
         if (newUsername.length < 3) {
             showMessage("Username minimal 3 karakter.");
@@ -236,39 +288,53 @@ export function frontProfile() {
             return;
         }
 
-        const email = localStorage.getItem("comicid_logged_in_email");
-        const userId = parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
+        saveButton.disabled = true;
 
         try {
-            const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
-            if (userId > 0) {
-                await fetch(`${apiBase}/api/user/profile`, {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ id: userId, username: newUsername, email: email })
-                });
-            }
-        } catch (err) {
-            console.warn("Gagal sinkronisasi ke server:", err);
-        }
+            await getJSON(`${API_BASE}/api/user/profile`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    id: userId,
+                    username: newUsername,
+                    email: email
+                })
+            });
 
-        localStorage.setItem(`comicid_username_${email}`, newUsername);
-        showMessage("Username berhasil diperbarui.");
+            showMessage("Username berhasil diperbarui.");
+
+        } catch (error) {
+            console.error("Gagal memperbarui profil:", error);
+            showMessage(
+                error.message || "Gagal memperbarui username."
+            );
+
+        } finally {
+            saveButton.disabled = false;
+        }
     });
 
     document
         .getElementById("profile-logout")
         .addEventListener("click", async () => {
             try {
-                const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
-                await fetch(`${apiBase}/api/logout`, { method: "POST" });
-            } catch (err) {
-                console.warn("Gagal request logout ke server:", err);
+                await fetch(`${API_BASE}/api/logout`, {
+                    method: "POST"
+                });
+            } catch (error) {
+                console.warn("Request logout gagal:", error);
             }
+
             localStorage.removeItem("comicid_logged_in");
             localStorage.removeItem("comicid_logged_in_email");
             localStorage.removeItem("comicid_user_id");
             localStorage.removeItem("comicid_logged_in_role");
+
             window.location.href = "home.html";
         });
+
+    loadUserProfile();
+    loadProfileAvatar();
 }

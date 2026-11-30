@@ -94,4 +94,3 @@ type ComicViewDTO struct {
 	IdPengguna *int   `json:"user_id,omitempty"`
 	ViewedAt   string `json:"viewed_at"`
 }
-

@@ -40,220 +40,62 @@ export function frontManajemenDataKomik() {
         return;
     }
 
-    const CHAPTER_STORAGE_KEY = "comicid_creator_chapters";
-    const DB_NAME = "ComicIDDB";
-    const DB_VERSION = 1;
-    const STORE_NAME = "chapter_pages";
-
-    function openChapterDB() {
-        return new Promise((resolve, reject) => {
-            const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-            request.onupgradeneeded = event => {
-                const db = event.target.result;
-
-                if (!db.objectStoreNames.contains(STORE_NAME)) {
-                    db.createObjectStore(STORE_NAME, {
-                        keyPath: "id"
-                    });
-                }
-            };
-
-            request.onsuccess = () => {
-                resolve(request.result);
-            };
-
-            request.onerror = () => {
-                reject(request.error);
-            };
-        });
-    }
-
-    function saveChapterImages(images) {
-        return new Promise(async (resolve, reject) => {
-            let db;
-
-            try {
-                db = await openChapterDB();
-
-                const transaction = db.transaction(
-                    STORE_NAME,
-                    "readwrite"
-                );
-
-                const store = transaction.objectStore(STORE_NAME);
-
-                images.forEach(image => {
-                    store.put(image);
-                });
-
-                transaction.oncomplete = () => {
-                    db.close();
-                    resolve();
-                };
-
-                transaction.onerror = () => {
-                    db.close();
-                    reject(transaction.error);
-                };
-
-                transaction.onabort = () => {
-                    db.close();
-                    reject(transaction.error);
-                };
-
-            } catch (error) {
-                if (db) db.close();
-                reject(error);
-            }
-        });
-    }
-
-    function deleteChapterImages(imageIds) {
-        return new Promise(async (resolve, reject) => {
-            let db;
-
-            try {
-                db = await openChapterDB();
-
-                const transaction = db.transaction(
-                    STORE_NAME,
-                    "readwrite"
-                );
-
-                const store = transaction.objectStore(STORE_NAME);
-
-                imageIds.forEach(id => {
-                    store.delete(id);
-                });
-
-                transaction.oncomplete = () => {
-                    db.close();
-                    resolve();
-                };
-
-                transaction.onerror = () => {
-                    db.close();
-                    reject(transaction.error);
-                };
-
-                transaction.onabort = () => {
-                    db.close();
-                    reject(transaction.error);
-                };
-
-            } catch (error) {
-                if (db) db.close();
-                reject(error);
-            }
-        });
-    }
-
-    let allChapters = [];
-
-    try {
-        allChapters = JSON.parse(
-            localStorage.getItem(CHAPTER_STORAGE_KEY) || "[]"
-        );
-    } catch (error) {
-        console.error("Gagal membaca data chapter:", error);
-    }
-
-    function saveChapters() {
-        try {
-        const chapterData = JSON.stringify(allChapters);
-
-        localStorage.setItem(
-            CHAPTER_STORAGE_KEY,
-            chapterData
-        );
-            return true;
-        } catch (error) {
-            console.error("Nama error:", error.name);
-            console.error("Pesan error:", error.message);
-            console.error("Detail error:", error);
-
-            alert(
-                `Gagal menyimpan chapter!\n\n` +
-                `Jenis error: ${error.name}\n` +
-                `Pesan: ${error.message}`
-            );
-
-            return false;
-        }
-    }
-
-    async function migrateLegacyChapterImages() {
-        const legacyImages = [];
-
-        allChapters.forEach(chapter => {
-            chapter.pages.forEach((page, index) => {
-                if (page.dataUrl && !page.imageId) {
-                    const imageId =
-                        `legacy_${chapter.id}_${index + 1}`;
-
-                    legacyImages.push({
-                        chapter: chapter,
-                        page: page,
-                        originalDataUrl: page.dataUrl,
-                        image: {
-                            id: imageId,
-                            name: page.name,
-                            blob: null
-                        }
-                    });
-                }
-            });
-        });
-
-        if (legacyImages.length === 0) {
-            return true;
-        }
-
-        try {
-            for (const item of legacyImages) {
-                const response = await fetch(item.page.dataUrl);
-
-                item.image.blob = await response.blob();
-            }
-
-            await saveChapterImages(
-                legacyImages.map(item => item.image)
-            );
-
-            legacyImages.forEach(item => {
-                delete item.page.dataUrl;
-                item.page.imageId = item.image.id;
-            });
-
-            if (!saveChapters()) {
-                throw new Error("Metadata chapter gagal diperbarui.");
-            }
-
-            console.log("Migrasi gambar chapter lama berhasil.");
-            return true;
-
-        } catch (error) {
-            console.error("Migrasi gambar chapter gagal:", error);
-
-            for (const item of legacyImages) {
-                delete item.page.imageId;
-                item.page.dataUrl = await new Promise(resolve => {
-                    resolve(item.originalDataUrl);
-                });
-            }
-
-            await deleteChapterImages(
-                legacyImages.map(item => item.image.id)
-            ).catch(console.error);
-
-            alert("Gagal memindahkan gambar chapter lama ke IndexedDB.");
-            return false;
-        }
-    }
-
     let allComics = [];
     let myComics = [];
+    let allChapters = [];
+
+    async function loadChapters(comicId) {
+        const response = await fetch(
+            `/api/chapters?comic_id=${encodeURIComponent(comicId)}`
+        );
+    
+        const result = await response.json();
+    
+        if (!response.ok || !result.success) {
+            throw new Error(
+                result.message || "Gagal mengambil data chapter."
+            );
+        }
+    
+        if (!Array.isArray(result.data)) {
+            throw new Error("Format data chapter tidak valid.");
+        }
+    
+        allChapters = result.data.map(chapter => ({
+            id: Number(chapter.id),
+            comicId: Number(chapter.comic_id),
+            number: Number(chapter.chapter_number),
+            releaseDate: chapter.release_date,
+            comicName: chapter.comic_name
+        }));
+    
+        return allChapters;
+    }
+    
+    async function loadChapterPages(chapterId) {
+        const response = await fetch(
+            `/api/chapter-pages?chapter_id=${encodeURIComponent(chapterId)}`
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(
+                result.message || "Gagal mengambil halaman chapter."
+            );
+        }
+
+        if (!Array.isArray(result.data)) {
+            throw new Error("Format data halaman tidak valid.");
+        }
+
+        return result.data.map(page => ({
+            id: Number(page.id),
+            chapterId: Number(page.chapter_id),
+            number: Number(page.page_number),
+            filePath: page.file_path
+        }));
+    }
 
     function escapeHTML(value) {
         return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -266,122 +108,92 @@ export function frontManajemenDataKomik() {
     }
 
     async function deleteComic(comicId) {
+        comicId = Number(comicId);
+    
         const comic = myComics.find(
-        item =>
-            Number(item.id) === comicId &&
-            Number(item.creatorId) === creatorId
+            item =>
+                Number(item.id) === comicId &&
+                Number(item.creatorId) === Number(creatorId)
         );
-
+    
         if (!comic) {
             alert("Komik tidak ditemukan atau bukan milikmu.");
             return;
         }
-
+    
         const confirmed = confirm(
             `Apakah kamu yakin ingin menghapus komik "${comic.title}"?\n\n` +
             "Semua chapter dan halaman chapter komik ini juga akan dihapus."
         );
-
+    
         if (!confirmed) return;
-
+    
         try {
             const checkResponse = await fetch("/api/comics");
-
+        
             if (!checkResponse.ok) {
                 throw new Error("Gagal memeriksa data komik di backend.");
             }
-
+        
             const apiData = await checkResponse.json();
-
+        
             if (!apiData.success || !Array.isArray(apiData.data)) {
                 throw new Error("Data komik dari backend tidak valid.");
             }
-
+        
             const existsInBackend = apiData.data.some(apiComic => {
                 const backendComicId = Number(
                     apiComic.id_komik || apiComic.id
                 );
-
+            
                 const backendCreatorId = Number(
                     apiComic.id_kreator || apiComic.creator_id
                 );
-
+            
                 return (
                     backendComicId === comicId &&
-                    backendCreatorId === creatorId
+                    backendCreatorId === Number(creatorId)
                 );
             });
-
-            if (existsInBackend) {
-                const response = await fetch(
-                    `/api/comics/detail?id=${encodeURIComponent(comicId)}`,
-                    {
-                        method: "DELETE"
-                    }
-                );
-
-                const apiResult = await response.json();
-
-                if (!response.ok || !apiResult.success) {
-                    throw new Error(
-                        apiResult.message || "Gagal menghapus komik dari backend."
-                    );
-                }
+        
+            if (!existsInBackend) {
+                throw new Error("Komik tidak ditemukan di database.");
             }
-
-            const deletedChapters = allChapters.filter(
-                chapter =>
-                    Number(chapter.comicId) === comicId &&
-                    Number(chapter.creatorId) === creatorId
+        
+            const response = await fetch(
+                `/api/comics/detail?id=${encodeURIComponent(comicId)}`,
+                {
+                    method: "DELETE"
+                }
             );
-
-            const imageIds = deletedChapters.flatMap(chapter =>
-                (chapter.pages || [])
-                    .map(page => page.imageId)
-                    .filter(Boolean)
-            );
-
+        
+            const apiResult = await response.json();
+        
+            if (!response.ok || !apiResult.success) {
+                throw new Error(
+                    apiResult.message || "Gagal menghapus komik dari database."
+                );
+            }
+        
             myComics = myComics.filter(
                 item => Number(item.id) !== comicId
             );
-
-            allChapters = allChapters.filter(
-                chapter =>
-                    !(
-                        Number(chapter.comicId) === comicId &&
-                        Number(chapter.creatorId) === creatorId
-                    )
+        
+            allComics = allComics.filter(
+                item => Number(item.id) !== comicId
             );
-
-            const chaptersSaved = saveChapters();
-
-            if (!chaptersSaved) {
-                console.warn("Metadata chapter gagal disimpan secara lokal.");
-            }
-
-            if (imageIds.length > 0) {
-                try {
-                    await deleteChapterImages(imageIds);
-                } catch (imageError) {
-                    console.error(
-                        "Gagal menghapus gambar chapter dari IndexedDB:",
-                        imageError
-                    );
-
-                    alert(
-                        "Komik berhasil dihapus, tetapi sebagian gambar " +
-                        "chapter gagal dibersihkan dari IndexedDB."
-                    );
-                }
-            }
-
+        
+            allChapters = allChapters.filter(
+                chapter => Number(chapter.comicId) !== comicId
+            );
+        
             filterComics();
-
+        
             alert(`Komik "${comic.title}" berhasil dihapus.`);
-
+        
         } catch (error) {
             console.error("Gagal menghapus komik:", error);
-
+        
             alert(
                 "Penghapusan komik gagal.\n\n" + error.message
             );
@@ -735,6 +547,15 @@ export function frontManajemenDataKomik() {
                                 </small>
                             </div>
 
+                            <div id="existing-chapter-pages"></div>
+
+                            <input
+                                type="file"
+                                id="replace-chapter-page-input"
+                                accept="image/png,image/jpeg,image/webp,image/avif"
+                                hidden
+                            >
+
                             <div id="chapter-page-preview"></div>
 
                             <div class="comic-form-footer">
@@ -783,17 +604,46 @@ export function frontManajemenDataKomik() {
     const chapterNumberInput = document.getElementById("chapter-number");
     const chapterPagesInput = document.getElementById("chapter-pages");
     const chapterPagePreview = document.getElementById("chapter-page-preview");
+    const replaceChapterPageInput = document.getElementById("replace-chapter-page-input");
 
     let selectedComicId = null;
     let pendingPages = [];
+    let pendingUploadChapterId = null;
     let editingComicId = null;
     let selectedCover = "";
-
+    let editingChapterId = null;
+    let existingPages = [];
+    let removedPageIds = [];
+    let replacedPages = new Map();
+    let selectedPageToReplace = null;
+    
     function parseList(value) {
         return String(value || "")
             .split(",")
             .map(item => item.trim())
             .filter(item => item !== "");
+    }
+
+    function parseStoredList(value) {
+        if (Array.isArray(value)) {
+            return value;
+        }
+
+        if (typeof value !== "string" || !value.trim()) {
+            return [];
+        }
+
+        try {
+            const parsed = JSON.parse(value);
+
+            if (Array.isArray(parsed)) {
+                return parsed;
+            }
+
+            return [String(parsed)];
+        } catch {
+            return parseList(value);
+        }
     }
 
     function renderComics(comicList) {
@@ -1018,28 +868,34 @@ export function frontManajemenDataKomik() {
         });
     }
 
-    function openChapterManager(comicId) {
-        const comic = myComics.find(item => Number(item.id) === Number(comicId));
+    async function openChapterManager(comicId) {
+        const comic = myComics.find(
+            item => Number(item.id) === Number(comicId)
+        );
 
         if (!comic) return;
 
         selectedComicId = Number(comic.id);
 
-        document.getElementById("chapter-manager-title").textContent = `Chapter - ${comic.title}`;
+        document.getElementById("chapter-manager-title").textContent =
+            `Chapter - ${comic.title}`;
 
         chapterOverlay.hidden = false;
 
         resetChapterForm();
-        renderChapterList();
-    }
 
+        await loadChapters(selectedComicId);
+
+        renderChapterList();
+        resetChapterForm();
+    }
+    
     function renderChapterList() {
         const chapters = allChapters
             .filter(chapter =>
-                Number(chapter.comicId) === selectedComicId &&
-                Number(chapter.creatorId) === creatorId
+                Number(chapter.comicId) === selectedComicId
             )
-            .sort((a, b) => Number(a.number) - Number(b.number));
+            .sort((a, b) => a.number - b.number);
 
         if (chapters.length === 0) {
             chapterList.innerHTML = `
@@ -1050,18 +906,175 @@ export function frontManajemenDataKomik() {
             return;
         }
 
-        chapterList.innerHTML = chapters.map(chapter => `
-            <article class="chapter-list-item">
-                <div>
-                    <strong>Chapter ${escapeHTML(chapter.number)}</strong>
-                    <span>${chapter.pages.length} Halaman</span>
-                </div>
-            </article>
-        `).join("");
+        chapterList.innerHTML = chapters.map(chapter => {
+            const releaseDate = chapter.releaseDate
+                ? new Date(chapter.releaseDate).toLocaleDateString("id-ID", {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric"
+                })
+                : "-";
+
+            return `
+                <article class="chapter-list-item">
+                    <div>
+                        <strong>
+                            Chapter ${escapeHTML(chapter.number)}
+                        </strong>
+                        <span>Rilis: ${escapeHTML(releaseDate)}</span>
+                    </div>
+
+                    <button type="button"
+                            class="management-edit-button"
+                            data-action="edit-chapter"
+                            data-chapter-id="${chapter.id}">
+                        Edit
+                    </button>
+
+                    <button
+                        type="button"
+                        class="management-delete-button"
+                        data-action="delete-chapter"
+                        data-chapter-id="${chapter.id}"
+                    >
+                        Hapus
+                    </button>
+                </article>
+            `;
+        }).join("");
     }
 
+    async function deleteChapter(chapterId) {
+        const chapter = allChapters.find(item =>
+            Number(item.id) === Number(chapterId) &&
+            Number(item.comicId) === Number(selectedComicId)
+        );
+
+        if (!chapter) {
+            alert("Chapter tidak ditemukan.");
+            return;
+        }
+
+        const comic = myComics.find(item =>
+            Number(item.id) === Number(selectedComicId)
+        );
+
+        if (!comic) {
+            alert("Komik tidak ditemukan atau bukan milikmu.");
+            return;
+        }
+
+        const confirmed = confirm(
+            `Apakah kamu yakin ingin menghapus Chapter ${chapter.number} dari komik "${comic.title}"?`
+        );
+
+        if (!confirmed) return;
+
+        try {
+            const response = await fetch(
+                `/api/chapters/detail?id=${encodeURIComponent(chapterId)}`,
+                {
+                    method: "DELETE"
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(
+                    result.message || "Gagal menghapus chapter."
+                );
+            }
+
+            await loadChapters(selectedComicId);
+
+            const totalChapters = allChapters.filter(item =>
+                Number(item.comicId) === Number(selectedComicId)
+            ).length;
+
+            myComics.forEach(item => {
+                if (Number(item.id) === Number(selectedComicId)) {
+                    item.totalChapters = totalChapters;
+                }
+            });
+
+            allComics.forEach(item => {
+                if (Number(item.id) === Number(selectedComicId)) {
+                    item.totalChapters = totalChapters;
+                }
+            });
+
+            renderChapterList();
+            renderComics(myComics);
+
+            alert(result.message || "Chapter berhasil dihapus.");
+
+        } catch (error) {
+            console.error("Gagal menghapus chapter:", error);
+            alert(error.message || "Terjadi kesalahan saat menghapus chapter.");
+        }
+    }
+    
+    async function editChapter(chapterId) {
+        const chapter = allChapters.find(
+            item => Number(item.id) === Number(chapterId)
+        );
+
+        if (!chapter) {
+            alert("Chapter tidak ditemukan.");
+            return;
+        }
+
+        try {
+            resetChapterForm();
+
+            editingChapterId = Number(chapterId);
+
+            existingPages = await loadChapterPages(chapterId);
+
+            removedPageIds = [];
+            replacedPages = new Map();
+
+            document.getElementById("chapter-form-title").textContent =
+                `Edit Chapter ${chapter.number}`;
+
+            chapterNumberInput.value = `Chapter ${chapter.number}`;
+
+            renderExistingPages();
+
+            chapterForm.scrollIntoView({
+                behavior: "smooth",
+                block: "start"
+            });
+
+        } catch (error) {
+            console.error("Gagal membuka edit chapter:", error);
+            alert(error.message || "Gagal membuka edit chapter.");
+        }
+    }
+    
+    chapterList.addEventListener("click", async (event) => {
+        const button = event.target.closest("button[data-action]");
+
+        if (!button) return;
+
+        const chapterId = Number(button.dataset.chapterId);
+
+        if (button.dataset.action === "delete-chapter") {
+            await deleteChapter(chapterId);
+        }
+
+        if (button.dataset.action === "edit-chapter") {
+            await editChapter(chapterId);
+        }
+    });
+
+    
     function resetChapterForm() {
         chapterForm.reset();
+
+        pendingUploadChapterId = null;
+        editingChapterId = null;
 
         pendingPages.forEach(page => {
             URL.revokeObjectURL(page.previewUrl);
@@ -1069,18 +1082,42 @@ export function frontManajemenDataKomik() {
 
         pendingPages = [];
 
+        replacedPages.forEach(page => {
+            URL.revokeObjectURL(page.previewUrl);
+        });
+
+        replacedPages.clear();
+        selectedPageToReplace = null;
+        replaceChapterPageInput.value = "";
+
+        existingPages = [];
+        removedPageIds = [];
+
         chapterPagesInput.value = "";
         chapterPagePreview.innerHTML = "";
+
+        const existingPageContainer = document.getElementById(
+            "existing-chapter-pages"
+        );
+
+        if (existingPageContainer) {
+            existingPageContainer.innerHTML = "";
+        }
 
         document.getElementById("chapter-form-title").textContent =
             "Tambah Chapter";
 
         const existingChapters = allChapters.filter(chapter =>
-            Number(chapter.comicId) === selectedComicId &&
-            Number(chapter.creatorId) === creatorId
+            Number(chapter.comicId) === selectedComicId
         );
-        const nextChapterNumber = existingChapters.length + 1;
-        chapterNumberInput.value = `Chapter ${nextChapterNumber}`;
+
+        const highestChapterNumber = existingChapters.reduce(
+            (highest, chapter) =>
+                Math.max(highest, Number(chapter.number) || 0),
+            0
+        );
+
+        chapterNumberInput.value = `Chapter ${highestChapterNumber + 1}`;
     }
 
     function closeChapterManager() {
@@ -1140,6 +1177,194 @@ export function frontManajemenDataKomik() {
         `).join("");
     }
 
+    function renderExistingPages() {
+        const existingPageContainer = document.getElementById(
+            "existing-chapter-pages"
+        );
+
+        if (!existingPageContainer) return;
+
+        const visiblePages = existingPages.filter(page =>
+            !removedPageIds.includes(Number(page.id))
+        );
+
+        if (visiblePages.length === 0) {
+            existingPageContainer.innerHTML = `
+                <p class="chapter-empty">
+                    Belum ada halaman tersimpan.
+                </p>
+            `;
+            return;
+        }
+
+        existingPageContainer.innerHTML = visiblePages.map(page => {
+            const replacement = replacedPages.get(Number(page.id));
+
+            const imageSource = replacement
+                ? replacement.previewUrl
+                : `/storage/${page.filePath.replace(/^\/?storage\//, "")}`;
+
+            return `
+                <div class="chapter-page-item">
+                    <img
+                        src="${escapeHTML(imageSource)}"
+                        alt="Halaman ${page.number}"
+                    >
+
+                    <div class="chapter-page-info">
+                        <strong>Halaman ${page.number}</strong>
+                        <span>
+                            ${replacement ? "Gambar pengganti dipilih" : "Tersimpan"}
+                        </span>
+                    </div>
+
+                    <div class="chapter-page-actions">
+                        <button
+                            type="button"
+                            data-existing-action="replace"
+                            data-page-id="${page.id}"
+                        >
+                            Ganti
+                        </button>
+
+                        <button
+                            type="button"
+                            data-existing-action="remove"
+                            data-page-id="${page.id}"
+                        >
+                            Hapus
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join("");
+    }
+
+    const existingPageContainer = document.getElementById("existing-chapter-pages");
+
+    existingPageContainer.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-existing-action]");
+
+        if (!button) return;
+
+        const pageId = Number(button.dataset.pageId);
+        const action = button.dataset.existingAction;
+
+        if (action === "replace") {
+            selectedPageToReplace = pageId;
+            replaceChapterPageInput.click();
+        }
+
+        if (action === "remove") {
+            const replacement = replacedPages.get(pageId);
+
+            if (replacement) {
+                URL.revokeObjectURL(replacement.previewUrl);
+                replacedPages.delete(pageId);
+            }
+
+            if (!removedPageIds.includes(pageId)) {
+                removedPageIds.push(pageId);
+            }
+
+            renderExistingPages();
+        }
+    });
+
+    replaceChapterPageInput.addEventListener("change", () => {
+        const file = replaceChapterPageInput.files[0];
+
+        if (!file || selectedPageToReplace === null) return;
+
+        const allowedTypes = [
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/avif"
+        ];
+
+        if (!allowedTypes.includes(file.type)) {
+            alert("Format gambar harus PNG, JPEG, WEBP, atau AVIF.");
+            replaceChapterPageInput.value = "";
+            selectedPageToReplace = null;
+            return;
+        }
+
+        const oldReplacement = replacedPages.get(selectedPageToReplace);
+
+        if (oldReplacement) {
+            URL.revokeObjectURL(oldReplacement.previewUrl);
+        }
+
+        replacedPages.set(selectedPageToReplace, {
+            file,
+            previewUrl: URL.createObjectURL(file)
+        });
+
+        removedPageIds = removedPageIds.filter(
+            id => id !== selectedPageToReplace
+        );
+
+        renderExistingPages();
+
+        replaceChapterPageInput.value = "";
+        selectedPageToReplace = null;
+    });
+
+    chapterPagePreview.addEventListener("click", event => {
+        console.log("Preview diklik:", event.target);
+
+        const button = event.target.closest("[data-page-action]");
+
+        if (!button) {
+            console.log("Tombol aksi tidak ditemukan.");
+            return;
+        }
+
+        const action = button.getAttribute("data-page-action");
+        const index = Number(button.getAttribute("data-index"));
+
+        console.log("Aksi:", action, "Index:", index);
+        console.log("Jumlah gambar:", pendingPages.length);
+
+        if (
+            !Number.isInteger(index) ||
+            index < 0 ||
+            index >= pendingPages.length
+        ) {
+            console.error("Index gambar tidak valid.");
+            return;
+        }
+
+        if (action === "up") {
+            if (index === 0) return;
+
+            [pendingPages[index - 1], pendingPages[index]] =
+                [pendingPages[index], pendingPages[index - 1]];
+        } 
+
+        else if (action === "down") {
+            if (index >= pendingPages.length - 1) return;
+
+            [pendingPages[index], pendingPages[index + 1]] =
+                [pendingPages[index + 1], pendingPages[index]];
+        } 
+
+        else if (action === "remove") {
+            URL.revokeObjectURL(pendingPages[index].previewUrl);
+            pendingPages.splice(index, 1);
+        } 
+
+        else {
+            console.error("Aksi tidak dikenal:", action);
+            return;
+        }
+
+        renderPagePreview();
+
+        console.log("Urutan gambar setelah perubahan:", pendingPages);
+    });
+
     chapterPagesInput.addEventListener("change", () => {
         const files = Array.from(chapterPagesInput.files);
 
@@ -1167,121 +1392,145 @@ export function frontManajemenDataKomik() {
 
         renderPagePreview();
     });
-
+    
     chapterForm.addEventListener("submit", async event => {
         event.preventDefault();
-
+    
         if (selectedComicId === null) return;
-
+    
         if (pendingPages.length === 0) {
             alert("Pilih minimal satu gambar halaman.");
             return;
         }
-
+    
+        if (pendingPages.length > 100) {
+            alert("Maksimal 100 gambar dalam satu chapter.");
+            return;
+        }
+    
         try {
-            const migrationSuccess = await migrateLegacyChapterImages();
-
-            if (!migrationSuccess) return;
-
-            const existingChapters = allChapters.filter(chapter =>
-                Number(chapter.comicId) === selectedComicId &&
-                Number(chapter.creatorId) === creatorId
-            );
-
-            const chapterNumber = existingChapters.length + 1;
-
-            if (!Number.isInteger(chapterNumber) || chapterNumber < 1) {
-                alert("Nomor chapter harus berupa bilangan bulat positif.");
-                return;
-            }
-
-            const duplicate = allChapters.some(chapter =>
-                Number(chapter.comicId) === selectedComicId &&
-                Number(chapter.creatorId) === creatorId &&
-                Number(chapter.number) === chapterNumber
-            );
-
-            if (duplicate) {
-                alert("Nomor chapter tersebut sudah digunakan.");
-                return;
-            }
-
-            const chapterId = Math.max(
-                0,
-                ...allChapters.map(chapter => Number(chapter.id) || 0)
-            ) + 1;
-
-            const imagesToSave = pendingPages.map((page, index) => ({
-                id: `${creatorId}_${selectedComicId}_${chapterId}_${index + 1}`,
-                name: page.name,
-                blob: page.file
-            }));
-
-            await saveChapterImages(imagesToSave);
-
-            const newChapter = {
-                id: chapterId,
-                comicId: selectedComicId,
-                creatorId: creatorId,
-                number: chapterNumber,
-
-                pages: imagesToSave.map((image, index) => ({
-                    pageNumber: index + 1,
-                    name: image.name,
-                    imageId: image.id
-                })),
-
-                createdAt: new Date().toISOString()
-            };
-
-            allChapters.push(newChapter);
-
-            if (!saveChapters()) {
-                allChapters.pop();
-
-                await deleteChapterImages(
-                    imagesToSave.map(image => image.id)
+            if (pendingUploadChapterId === null) {
+                const existingChapters = allChapters.filter(chapter =>
+                    Number(chapter.comicId) === Number(selectedComicId)
                 );
-
-                return;
+            
+                const highestChapterNumber = existingChapters.reduce(
+                    (highest, chapter) =>
+                        Math.max(highest, Number(chapter.number) || 0),
+                    0
+                );
+            
+                const chapterNumber = highestChapterNumber + 1;
+            
+                const now = new Date();
+            
+                const releaseDate = [
+                    now.getFullYear(),
+                    String(now.getMonth() + 1).padStart(2, "0"),
+                    String(now.getDate()).padStart(2, "0")
+                ].join("-");
+            
+                const response = await fetch("/api/chapters", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        comic_id: Number(selectedComicId),
+                        chapter_number: chapterNumber,
+                        release_date: releaseDate
+                    })
+                });
+            
+                const result = await response.json();
+            
+                if (!response.ok || !result.success) {
+                    throw new Error(
+                        result.message || "Gagal membuat chapter."
+                    );
+                }
+            
+                await loadChapters(selectedComicId);
+            
+                const createdChapter = allChapters.find(chapter =>
+                    Number(chapter.comicId) === Number(selectedComicId) &&
+                    Number(chapter.number) === chapterNumber
+                );
+            
+                if (!createdChapter || !createdChapter.id) {
+                    throw new Error(
+                        "Chapter dibuat, tetapi ID chapter dari database belum ditemukan. Periksa kembali daftar chapter."
+                    );
+                }
+            
+                pendingUploadChapterId = Number(createdChapter.id);
             }
-
-            const comic = myComics.find(
-                item => Number(item.id) === selectedComicId
+        
+            const formData = new FormData();
+        
+            formData.append("user_id", String(creatorId));
+            formData.append(
+                "chapter_id",
+                String(pendingUploadChapterId)
             );
-
+        
+            pendingPages.forEach((page, index) => {
+                const pageNumber = String(index + 1).padStart(3, "0");
+                const filename = `${pageNumber}-${page.name}`;
+            
+                formData.append(
+                    "images",
+                    page.file,
+                    filename
+                );
+            });
+        
+            const uploadResponse = await fetch(
+                "/api/chapter-pages/upload",
+                {
+                    method: "POST",
+                    body: formData
+                }
+            );
+        
+            const uploadResult = await uploadResponse.json();
+        
+            if (!uploadResponse.ok || !uploadResult.success) {
+                throw new Error(
+                    uploadResult.message ||
+                    "Gagal mengunggah gambar halaman."
+                );
+            }
+        
+            await loadChapters(selectedComicId);
+        
+            const comic = myComics.find(item =>
+                Number(item.id) === Number(selectedComicId)
+            );
+        
             if (comic) {
                 comic.chapter = allChapters.filter(chapter =>
-                    Number(chapter.comicId) === selectedComicId &&
-                    Number(chapter.creatorId) === creatorId
+                    Number(chapter.comicId) === Number(selectedComicId)
                 ).length;
-
-                comic.updatedAt = new Date().toISOString();
-
-                fetch('/api/chapters', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        id_komik: selectedComicId,
-                        nomor_bab: chapterNumber,
-                        tanggal_rilis: new Date().toISOString().split('T')[0]
-                    })
-                }).catch(e => console.warn("Sync chapter backend error:", e));
             }
-
+        
+            pendingUploadChapterId = null;
+        
             resetChapterForm();
             renderChapterList();
             renderComics(myComics);
-
-            alert("Chapter berhasil ditambahkan.");
-
+        
+            alert(
+                `Chapter berhasil ditambahkan!\nJumlah halaman: ${uploadResult.total}`
+            );
+        
         } catch (error) {
             console.error("Gagal menyimpan chapter:", error);
-
+        
             alert(
-                "Gagal menyimpan chapter ke IndexedDB.\n\n" +
-                "Jenis error: " + error.name + "\n" +
-                "Pesan: " + error.message
+                "Gagal menyimpan chapter.\n\n" +
+                "Jenis error: " + error.name +
+                "\nPesan: " + error.message
             );
         }
     });
@@ -1499,19 +1748,42 @@ export function frontManajemenDataKomik() {
 
         allComics = apiRes.data.map(apiComic => ({
             id: Number(apiComic.id_komik ?? apiComic.id),
+                
             creatorId: Number(
                 apiComic.id_kreator ?? apiComic.creator_id
             ),
+        
             title: apiComic.nama_komik ?? apiComic.title ?? "",
-            author: apiComic.nama_kreator ?? "Kreator",
-            studio: apiComic.nama_studio ?? [],
+        
+            author:
+                apiComic.creator_name ??
+                apiComic.nama_kreator ??
+                "Kreator",
+        
+            studio: parseStoredList(
+                apiComic.studio ?? apiComic.nama_studio
+            ),
+        
             category: apiComic.category ?? "-",
+        
             status: apiComic.status ?? "On-going",
-            genre: apiComic.categories ?? [],
-            description: apiComic.deskripsi ?? apiComic.description ?? "",
+        
+            genre: parseStoredList(
+                apiComic.categories
+            ),
+        
+            description:
+                apiComic.deskripsi ??
+                apiComic.description ??
+                "",
+        
             cover: apiComic.cover ?? "",
+        
             chapter: Number(apiComic.total_chapters ?? 0),
-            rating: Number(apiComic.rating_rata_rata ?? 0)
+        
+            rating: Number(
+                apiComic.rating_rata_rata ?? apiComic.rating ?? 0
+            )
         }));
 
         myComics = allComics.filter(
