@@ -46,6 +46,8 @@ func main() {
 	reviewCtrl := NewKomentarController()
 	bookmarkCtrl := NewBookmarkHistoriController()
 	pembayaranCtrl := NewProsesPembayaranController()
+	profilCtrl := NewProfilController()
+	viewsCtrl := NewComicViewsController()
 
 	frontendDir := resolveFrontendDir()
 	mux := http.NewServeMux()
@@ -73,12 +75,15 @@ func main() {
 	mux.HandleFunc("/api/recommendations", RecommendationsHttpHandler())
 
 	mux.HandleFunc("/api/user/profile", UserProfileHttpHandler(userCtrl))
+	mux.HandleFunc("/api/user/avatar", ProfileAvatarHttpHandler(profilCtrl))
 	mux.HandleFunc("/api/admin/users", AdminUsersHttpHandler(userCtrl))
 
 	mux.HandleFunc("/api/comics", ComicsHttpHandler(komikCtrl))
 	mux.HandleFunc("/api/comics/detail", ComicsDetailHttpHandler(komikCtrl))
 	mux.HandleFunc("/api/comics/verify", ComicsVerifyHttpHandler(komikCtrl))
 	mux.HandleFunc("/api/comics/stats", ComicsStatsHttpHandler(komikCtrl))
+	mux.HandleFunc("/api/comics/views", ComicViewsHttpHandler(viewsCtrl))
+	mux.HandleFunc("/api/comics/view", ComicViewsHttpHandler(viewsCtrl))
 
 	mux.HandleFunc("/api/chapters", ChaptersHttpHandler(babCtrl))
 	mux.HandleFunc("/api/chapters/detail", ChaptersDetailHttpHandler(babCtrl))
@@ -111,8 +116,8 @@ func main() {
 	fmt.Println("--------------------------------------------------")
 	fmt.Println(" Controller & API Endpoints Terdaftar: ")
 	fmt.Println(" [Autentikasi] : /api/login, /api/register, /api/health")
-	fmt.Println(" [Pengguna]    : /api/user/profile, /api/admin/users")
-	fmt.Println(" [Komik]       : /api/comics, /api/comics/detail, /api/comics/verify, /api/comics/stats")
+	fmt.Println(" [Pengguna]    : /api/user/profile, /api/user/avatar, /api/admin/users")
+	fmt.Println(" [Komik]       : /api/comics, /api/comics/detail, /api/comics/verify, /api/comics/stats, /api/comics/views, /api/comics/view")
 	fmt.Println(" [Bab/Chapter] : /api/chapters, /api/chapters/detail, /api/chapter-pages")
 	fmt.Println(" [Kategori]    : /api/categories, /api/categories/detail")
 	fmt.Println(" [Ulasan]      : /api/reviews, /api/reviews/detail, /api/author/reviews")

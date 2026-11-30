@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 func CategoriesHttpHandler(ctrl *KategoriController) http.HandlerFunc {
@@ -839,6 +840,168 @@ func AdminUsersHttpHandler(ctrl *UserController) http.HandlerFunc {
 				return
 			}
 			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Pengguna berhasil dihapus."})
+		} else {
+			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
+		}
+	}
+}
+
+func ProfileAvatarHttpHandler(ctrl *ProfilController) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setCORSHeaders(w)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		if r.Method == http.MethodGet {
+			userIdStr := r.URL.Query().Get("user_id")
+			userId, _ := strconv.Atoi(userIdStr)
+			if userId <= 0 {
+				sendJSONError(w, http.StatusBadRequest, "Parameter user_id wajib diisi.")
+				return
+			}
+
+			profil, err := ctrl.GetProfilePicture(userId)
+			if err != nil {
+				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if profil == nil {
+				sendJSON(w, http.StatusOK, map[string]interface{}{
+					"success":   true,
+					"user_id":   userId,
+					"path_file": "../assets/default-avatar.png",
+					"is_custom": false,
+				})
+				return
+			}
+
+			sendJSON(w, http.StatusOK, map[string]interface{}{
+				"success":   true,
+				"data":      profil,
+				"path_file": profil.PathFile,
+				"is_custom": true,
+			})
+		} else if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			defer r.Body.Close()
+
+			var req struct {
+				UserId   int    `json:"user_id"`
+				PathFile string `json:"path_file"`
+			}
+			if err := json.Unmarshal(body, &req); err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+				return
+			}
+
+			if req.UserId <= 0 || strings.TrimSpace(req.PathFile) == "" {
+				sendJSONError(w, http.StatusBadRequest, "Parameter user_id dan path_file wajib diisi.")
+				return
+			}
+
+			ok, err := ctrl.SetProfilePicture(req.UserId, req.PathFile)
+			if err != nil {
+				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+
+			sendJSON(w, http.StatusOK, map[string]interface{}{
+				"success":   ok,
+				"message":   "Foto profil berhasil disimpan.",
+				"path_file": req.PathFile,
+			})
+		} else if r.Method == http.MethodDelete {
+			userIdStr := r.URL.Query().Get("user_id")
+			userId, _ := strconv.Atoi(userIdStr)
+			if userId <= 0 {
+				body, _ := io.ReadAll(r.Body)
+				defer r.Body.Close()
+				var req struct {
+					UserId int `json:"user_id"`
+				}
+				_ = json.Unmarshal(body, &req)
+				userId = req.UserId
+			}
+
+			if userId <= 0 {
+				sendJSONError(w, http.StatusBadRequest, "Parameter user_id wajib diisi.")
+				return
+			}
+
+			ok, err := ctrl.DeleteProfilePicture(userId)
+			if err != nil {
+				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+
+			sendJSON(w, http.StatusOK, map[string]interface{}{
+				"success": ok,
+				"message": "Foto profil berhasil dihapus dan dikembalikan ke default.",
+			})
+		} else {
+			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
+		}
+	}
+}
+
+func ComicViewsHttpHandler(ctrl *ComicViewsController) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setCORSHeaders(w)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		if r.Method == http.MethodGet {
+			comicIdStr := r.URL.Query().Get("comic_id")
+			comicId, _ := strconv.Atoi(comicIdStr)
+			if comicId <= 0 {
+				sendJSONError(w, http.StatusBadRequest, "Parameter comic_id wajib diisi.")
+				return
+			}
+
+			views, err := ctrl.GetComicViews(comicId)
+			if err != nil {
+				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+
+			sendJSON(w, http.StatusOK, map[string]interface{}{
+				"success":  true,
+				"comic_id": comicId,
+				"views":    views,
+			})
+		} else if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			defer r.Body.Close()
+
+			var req struct {
+				ComicId int  `json:"comic_id"`
+				UserId  *int `json:"user_id,omitempty"`
+			}
+			if err := json.Unmarshal(body, &req); err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+				return
+			}
+
+			if req.ComicId <= 0 {
+				sendJSONError(w, http.StatusBadRequest, "Parameter comic_id wajib diisi.")
+				return
+			}
+
+			ok, err := ctrl.RecordView(req.ComicId, req.UserId)
+			if err != nil {
+				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+
+			sendJSON(w, http.StatusCreated, map[string]interface{}{
+				"success":  ok,
+				"message":  "View komik berhasil dicatat.",
+				"comic_id": req.ComicId,
+			})
 		} else {
 			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 		}

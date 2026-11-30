@@ -1381,3 +1381,164 @@ func (c *UserController) DeleteUserByAdmin(id int) (bool, error) {
 	LogStatus("UserController", "DeleteUserByAdmin", "NOT_FOUND", "User ID %d tidak ditemukan untuk dihapus", id)
 	return false, nil
 }
+
+type ProfilController struct{}
+
+func NewProfilController() *ProfilController {
+	return &ProfilController{}
+}
+
+func (c *ProfilController) GetProfilePicture(idUser int) (*ProfilDTO, error) {
+	if idUser <= 0 {
+		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
+		return nil, errors.New("ID pengguna tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
+		return nil, err
+	}
+
+	var p ProfilDTO
+	query := "SELECT id, id_user, path_file FROM profil WHERE id_user = ? LIMIT 1"
+	err = conn.QueryRow(query, idUser).Scan(&p.Id, &p.IdUser, &p.PathFile)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Foto profil user ID %d tidak ditemukan di database", idUser)
+			return nil, nil
+		}
+		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Gagal mengambil foto profil user ID %d: %v", idUser, err)
+		return nil, err
+	}
+
+	LogStatus("ProfilController", "GetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil diambil (path: %s)", idUser, p.PathFile)
+	return &p, nil
+}
+
+func (c *ProfilController) SetProfilePicture(idUser int, pathFile string) (bool, error) {
+	if idUser <= 0 {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
+		return false, errors.New("ID pengguna tidak valid")
+	}
+	trimmedPath := strings.TrimSpace(pathFile)
+	if trimmedPath == "" {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Path file foto profil kosong")
+		return false, errors.New("Path file foto profil tidak boleh kosong")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
+		return false, err
+	}
+
+	var existingId int
+	err = conn.QueryRow("SELECT id FROM profil WHERE id_user = ? LIMIT 1", idUser).Scan(&existingId)
+	if err == nil && existingId > 0 {
+		// Update data profil yang sudah ada
+		_, err = conn.Exec("UPDATE profil SET path_file = ? WHERE id = ?", trimmedPath, existingId)
+		if err != nil {
+			LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal memperbarui foto profil user ID %d: %v", idUser, err)
+			return false, err
+		}
+		LogStatus("ProfilController", "SetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil diperbarui di database", idUser)
+		return true, nil
+	}
+
+	// Insert data profil baru
+	_, err = conn.Exec("INSERT INTO profil (id_user, path_file) VALUES (?, ?)", idUser, trimmedPath)
+	if err != nil {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal menyimpan foto profil baru user ID %d: %v", idUser, err)
+		return false, err
+	}
+
+	LogStatus("ProfilController", "SetProfilePicture", "SUCCESS", "Foto profil baru user ID %d berhasil disimpan di database", idUser)
+	return true, nil
+}
+
+func (c *ProfilController) DeleteProfilePicture(idUser int) (bool, error) {
+	if idUser <= 0 {
+		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
+		return false, errors.New("ID pengguna tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
+		return false, err
+	}
+
+	res, err := conn.Exec("DELETE FROM profil WHERE id_user = ?", idUser)
+	if err != nil {
+		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Gagal menghapus foto profil user ID %d: %v", idUser, err)
+		return false, err
+	}
+
+	ra, _ := res.RowsAffected()
+	if ra > 0 {
+		LogStatus("ProfilController", "DeleteProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil dihapus dari database", idUser)
+		return true, nil
+	}
+
+	LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Foto profil user ID %d tidak ditemukan untuk dihapus", idUser)
+	return false, nil
+}
+
+type ComicViewsController struct{}
+
+func NewComicViewsController() *ComicViewsController {
+	return &ComicViewsController{}
+}
+
+func (c *ComicViewsController) RecordView(idComic int, idPengguna *int) (bool, error) {
+	if idComic <= 0 {
+		LogStatus("ComicViewsController", "RecordView", "FAILED", "ID komik tidak valid: %d", idComic)
+		return false, errors.New("ID komik tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ComicViewsController", "RecordView", "FAILED", "Koneksi database gagal untuk komik ID %d: %v", idComic, err)
+		return false, err
+	}
+
+	var errExec error
+	if idPengguna != nil && *idPengguna > 0 {
+		_, errExec = conn.Exec("INSERT INTO comic_views (id_comic, id_pengguna, viewed_at) VALUES (?, ?, NOW())", idComic, *idPengguna)
+	} else {
+		_, errExec = conn.Exec("INSERT INTO comic_views (id_comic, id_pengguna, viewed_at) VALUES (?, NULL, NOW())", idComic)
+	}
+
+	if errExec != nil {
+		LogStatus("ComicViewsController", "RecordView", "FAILED", "Gagal mencatat view untuk komik ID %d: %v", idComic, errExec)
+		return false, errExec
+	}
+
+	LogStatus("ComicViewsController", "RecordView", "SUCCESS", "Berhasil mencatat view untuk komik ID %d", idComic)
+	return true, nil
+}
+
+func (c *ComicViewsController) GetComicViews(idComic int) (int, error) {
+	if idComic <= 0 {
+		LogStatus("ComicViewsController", "GetComicViews", "FAILED", "ID komik tidak valid: %d", idComic)
+		return 0, errors.New("ID komik tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ComicViewsController", "GetComicViews", "FAILED", "Koneksi database gagal untuk komik ID %d: %v", idComic, err)
+		return 0, err
+	}
+
+	var count int
+	err = conn.QueryRow("SELECT COUNT(*) FROM comic_views WHERE id_comic = ?", idComic).Scan(&count)
+	if err != nil {
+		LogStatus("ComicViewsController", "GetComicViews", "FAILED", "Gagal mengambil jumlah view komik ID %d: %v", idComic, err)
+		return 0, err
+	}
+
+	LogStatus("ComicViewsController", "GetComicViews", "SUCCESS", "Total view komik ID %d adalah %d views", idComic, count)
+	return count, nil
+}
+

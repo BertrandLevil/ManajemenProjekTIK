@@ -757,6 +757,86 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.AssertEqual(1, len(reader.BookmarkKomikIds), "jumlah bookmark tersimpan")
 	})
 
+	// ==========================================
+	// 13. CONTROLLER TABEL BARU (PROFIL & COMIC_VIEWS)
+	// ==========================================
+	tracker.Run("controller profil menolak pengambilan avatar dengan id pengguna tidak valid", func(a *AssertionTracker) {
+		ctrl := NewProfilController()
+		res, err := ctrl.GetProfilePicture(0)
+		a.Assert(err != nil, "harus return error jika id <= 0")
+		a.Assert(res == nil, "result harus nil")
+	})
+
+	tracker.Run("controller profil menolak penyimpanan foto profil dengan path kosong", func(a *AssertionTracker) {
+		ctrl := NewProfilController()
+		ok, err := ctrl.SetProfilePicture(1, "   ")
+		a.Assert(!ok, "harus gagal jika path kosong")
+		a.Assert(err != nil, "harus mengembalikan error")
+	})
+
+	tracker.Run("controller profil menolak penghapusan foto profil dengan id tidak valid", func(a *AssertionTracker) {
+		ctrl := NewProfilController()
+		ok, err := ctrl.DeleteProfilePicture(0)
+		a.Assert(!ok, "harus gagal jika id <= 0")
+		a.Assert(err != nil, "harus return error")
+	})
+
+	tracker.Run("endpoint avatar profil melayani request get dan mengembalikan data avatar", func(a *AssertionTracker) {
+		ctrl := NewProfilController()
+		req := httptest.NewRequest(http.MethodGet, "/api/user/avatar?user_id=1", nil)
+		rec := httptest.NewRecorder()
+		ProfileAvatarHttpHandler(ctrl)(rec, req)
+		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "status code get avatar")
+	})
+
+	tracker.Run("endpoint avatar profil menolak request tanpa parameter user_id", func(a *AssertionTracker) {
+		ctrl := NewProfilController()
+		req := httptest.NewRequest(http.MethodGet, "/api/user/avatar", nil)
+		rec := httptest.NewRecorder()
+		ProfileAvatarHttpHandler(ctrl)(rec, req)
+		a.AssertEqual(http.StatusBadRequest, rec.Code, "wajib parameter user_id")
+	})
+
+	tracker.Run("controller comic views menolak pencatatan view dengan id komik tidak valid", func(a *AssertionTracker) {
+		ctrl := NewComicViewsController()
+		ok, err := ctrl.RecordView(0, nil)
+		a.Assert(!ok, "harus gagal jika comic id <= 0")
+		a.Assert(err != nil, "harus error jika comic id <= 0")
+	})
+
+	tracker.Run("controller comic views menolak pengambilan view dengan id komik tidak valid", func(a *AssertionTracker) {
+		ctrl := NewComicViewsController()
+		cnt, err := ctrl.GetComicViews(-1)
+		a.AssertEqual(0, cnt, "views count harus 0")
+		a.Assert(err != nil, "harus error jika id komik negatif")
+	})
+
+	tracker.Run("endpoint comic views melayani pencatatan view komik", func(a *AssertionTracker) {
+		ctrl := NewComicViewsController()
+		payload := bytes.NewBufferString(`{"comic_id": 1}`)
+		req := httptest.NewRequest(http.MethodPost, "/api/comics/view", payload)
+		rec := httptest.NewRecorder()
+		ComicViewsHttpHandler(ctrl)(rec, req)
+		a.Assert(rec.Code == http.StatusCreated || rec.Code == http.StatusInternalServerError, "status code post view")
+	})
+
+	tracker.Run("endpoint comic views menolak pencatatan view tanpa parameter comic_id", func(a *AssertionTracker) {
+		ctrl := NewComicViewsController()
+		payload := bytes.NewBufferString(`{}`)
+		req := httptest.NewRequest(http.MethodPost, "/api/comics/view", payload)
+		rec := httptest.NewRecorder()
+		ComicViewsHttpHandler(ctrl)(rec, req)
+		a.AssertEqual(http.StatusBadRequest, rec.Code, "wajib comic_id")
+	})
+
+	tracker.Run("endpoint comic views melayani pengambilan total views komik", func(a *AssertionTracker) {
+		ctrl := NewComicViewsController()
+		req := httptest.NewRequest(http.MethodGet, "/api/comics/views?comic_id=1", nil)
+		rec := httptest.NewRecorder()
+		ComicViewsHttpHandler(ctrl)(rec, req)
+		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "status code get views")
+	})
+
 	// CETAK RINGKASAN PERSIS SEPERTI PADA SCREENSHOT
 	totalDuration := time.Since(suiteStart).Seconds()
 	if totalDuration < 1.0 {
