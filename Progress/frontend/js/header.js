@@ -105,6 +105,12 @@ export function header() {
                         Manajemen User
                     </a>
                     <a
+                        class="nav-link ${currentPage === "manajemen-analisis" ? "active" : ""}"
+                        href="manajemenAnalisis.html"
+                    >
+                        Manajemen Analisis
+                    </a>
+                    <a
                         class="nav-link ${currentPage === "pengajuan-creator" ? "active" : ""}"
                         href="pengajuanCreator.html"
                     >
