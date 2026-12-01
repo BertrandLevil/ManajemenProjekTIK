@@ -767,9 +767,9 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(res == nil, "result harus nil")
 	})
 
-	tracker.Run("controller profil menolak penyimpanan foto profil dengan path kosong", func(a *AssertionTracker) {
+	tracker.Run("controller profil menolak penyimpanan foto profil dengan data kosong", func(a *AssertionTracker) {
 		ctrl := NewProfilController()
-		ok, err := ctrl.SetProfilePicture(1, "   ")
+		ok, err := ctrl.SetProfilePicture(1, []byte{}, "image/jpeg")
 		a.Assert(!ok, "harus gagal jika path kosong")
 		a.Assert(err != nil, "harus mengembalikan error")
 	})

@@ -127,6 +127,7 @@ func main() {
 
 	if TestConnection() {
 		fmt.Println(" [OK] Terhubung ke database MySQL/MariaDB `comicid` di Laragon.")
+		fmt.Println(" [OK] Foto profil menggunakan kolom `foto_profil` pada tabel `pengguna`.")
 	} else {
 		fmt.Println(" [PERINGATAN] Belum terhubung ke MySQL.")
 		fmt.Println("              Pastikan Laragon sudah 'Start All' & database `comicid` sudah di-import.")

@@ -1282,6 +1282,20 @@ func (c *UserController) UpdateProfile(id int, newUsername, newEmail, newPasswor
 		LogStatus("UserController", "UpdateProfile", "SUCCESS", "Profil User ID %d berhasil diperbarui", id)
 		return true, nil
 	}
+
+	// MySQL dapat melaporkan 0 affected rows ketika nilai yang dikirim sama
+	// dengan nilai yang sudah tersimpan. Pastikan user-nya tetap ada agar
+	// penyimpanan profil tanpa perubahan dianggap berhasil.
+	var existingUser int
+	if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", id).Scan(&existingUser); err != nil {
+		LogStatus("UserController", "UpdateProfile", "ERROR", "Gagal memverifikasi User ID %d setelah update: %v", id, err)
+		return false, err
+	}
+	if existingUser > 0 {
+		LogStatus("UserController", "UpdateProfile", "SUCCESS", "Profil User ID %d sudah sesuai dengan data tersimpan", id)
+		return true, nil
+	}
+
 	LogStatus("UserController", "UpdateProfile", "NOT_FOUND", "User ID %d tidak ditemukan untuk update profil", id)
 	return false, nil
 }
@@ -1437,32 +1451,43 @@ func (c *ProfilController) GetProfilePicture(idUser int) (*ProfilDTO, error) {
 		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
 		return nil, err
 	}
-
-	var p ProfilDTO
-	query := "SELECT id, id_user, path_file FROM profil WHERE id_user = ? LIMIT 1"
-	err = conn.QueryRow(query, idUser).Scan(&p.Id, &p.IdUser, &p.PathFile)
+	var photoData []byte
+	var mimeType sql.NullString
+	err = conn.QueryRow(`
+		SELECT foto_profil, foto_profil_mime
+		FROM pengguna
+		WHERE id_pengguna = ? LIMIT 1`, idUser).Scan(&photoData, &mimeType)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Foto profil user ID %d tidak ditemukan di database", idUser)
 			return nil, nil
 		}
 		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Gagal mengambil foto profil user ID %d: %v", idUser, err)
 		return nil, err
 	}
+	if len(photoData) == 0 {
+		return nil, nil
+	}
 
-	LogStatus("ProfilController", "GetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil diambil (path: %s)", idUser, p.PathFile)
-	return &p, nil
+	profile := &ProfilDTO{
+		IdUser:    idUser,
+		PhotoData: photoData,
+		MimeType:  mimeType.String,
+	}
+	LogStatus("ProfilController", "GetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil diambil dari tabel pengguna", idUser)
+	return profile, nil
 }
 
-func (c *ProfilController) SetProfilePicture(idUser int, pathFile string) (bool, error) {
+func (c *ProfilController) SetProfilePicture(idUser int, photoData []byte, mimeType string) (bool, error) {
 	if idUser <= 0 {
 		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
 		return false, errors.New("ID pengguna tidak valid")
 	}
-	trimmedPath := strings.TrimSpace(pathFile)
-	if trimmedPath == "" {
-		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Path file foto profil kosong")
-		return false, errors.New("Path file foto profil tidak boleh kosong")
+	if len(photoData) == 0 || len(photoData) > 1<<20 {
+		return false, errors.New("Data foto kosong atau melebihi batas 1 MB")
+	}
+	mimeType = strings.ToLower(strings.TrimSpace(mimeType))
+	if mimeType != "image/jpeg" && mimeType != "image/png" && mimeType != "image/webp" {
+		return false, errors.New("Format foto harus JPG, PNG, atau WEBP")
 	}
 
 	conn, err := GetConnection()
@@ -1470,28 +1495,25 @@ func (c *ProfilController) SetProfilePicture(idUser int, pathFile string) (bool,
 		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
 		return false, err
 	}
-
-	var existingId int
-	err = conn.QueryRow("SELECT id FROM profil WHERE id_user = ? LIMIT 1", idUser).Scan(&existingId)
-	if err == nil && existingId > 0 {
-		// Update data profil yang sudah ada
-		_, err = conn.Exec("UPDATE profil SET path_file = ? WHERE id = ?", trimmedPath, existingId)
-		if err != nil {
-			LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal memperbarui foto profil user ID %d: %v", idUser, err)
-			return false, err
-		}
-		LogStatus("ProfilController", "SetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil diperbarui di database", idUser)
-		return true, nil
-	}
-
-	// Insert data profil baru
-	_, err = conn.Exec("INSERT INTO profil (id_user, path_file) VALUES (?, ?)", idUser, trimmedPath)
+	result, err := conn.Exec(`
+		UPDATE pengguna
+		SET foto_profil = ?, foto_profil_mime = ?
+		WHERE id_pengguna = ?`, photoData, mimeType, idUser)
 	if err != nil {
-		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal menyimpan foto profil baru user ID %d: %v", idUser, err)
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal menyimpan foto profil user ID %d: %v", idUser, err)
 		return false, err
 	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		var exists int
+		if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", idUser).Scan(&exists); err != nil {
+			return false, err
+		}
+		if exists == 0 {
+			return false, errors.New("Pengguna tidak ditemukan")
+		}
+	}
 
-	LogStatus("ProfilController", "SetProfilePicture", "SUCCESS", "Foto profil baru user ID %d berhasil disimpan di database", idUser)
+	LogStatus("ProfilController", "SetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil disimpan di kolom pengguna", idUser)
 	return true, nil
 }
 
@@ -1506,21 +1528,26 @@ func (c *ProfilController) DeleteProfilePicture(idUser int) (bool, error) {
 		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
 		return false, err
 	}
-
-	res, err := conn.Exec("DELETE FROM profil WHERE id_user = ?", idUser)
+	result, err := conn.Exec(`
+		UPDATE pengguna
+		SET foto_profil = NULL, foto_profil_mime = NULL
+		WHERE id_pengguna = ?`, idUser)
 	if err != nil {
 		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Gagal menghapus foto profil user ID %d: %v", idUser, err)
 		return false, err
 	}
-
-	ra, _ := res.RowsAffected()
-	if ra > 0 {
-		LogStatus("ProfilController", "DeleteProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil dihapus dari database", idUser)
-		return true, nil
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		var exists int
+		if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", idUser).Scan(&exists); err != nil {
+			return false, err
+		}
+		if exists == 0 {
+			return false, errors.New("Pengguna tidak ditemukan")
+		}
 	}
 
-	LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Foto profil user ID %d tidak ditemukan untuk dihapus", idUser)
-	return false, nil
+	LogStatus("ProfilController", "DeleteProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil dihapus dari tabel pengguna", idUser)
+	return true, nil
 }
 
 type ComicViewsController struct{}

@@ -3,7 +3,7 @@
 Implementasi backend ComicID menggunakan bahasa pemrograman **Go (Golang)** yang menyediakan endpoint REST API untuk seluruh fitur aplikasi dan terhubung ke database MySQL `comicid`.
 
 ## Arsitektur Berkas
-- **`database.go`**: Manajemen koneksi MySQL/MariaDB (Laragon) dengan database `comicid`.
+- **`database.go`**: Manajemen koneksi MySQL/MariaDB (Laragon) ke database `comicid`. Foto profil dan nama pengguna disimpan pada tabel `pengguna` yang sama.
 - **`models.go` & `extra_models.go`**: Struktur entitas `User`, `Admin`, `Author`, `Pembaca`, `Komik`, `Bab`, `Kategori`, `Review`, `Bookmark`, `Histori`, dan `Transaksi`.
 - **`controller.go` & `feature_controllers.go`**: Controller fitur ComicID. Nama controller utama diselaraskan dengan participant pada sequence diagram SRS.
 - **`sequence_handlers.go`**: Handler untuk analisis, rekomendasi, dan logout; alur analisis/logout dipasang melalui `AnalisisController` dan `UserController`.
@@ -41,6 +41,11 @@ Implementasi backend ComicID menggunakan bahasa pemrograman **Go (Golang)** yang
 - **Pengguna & Profil**:
   - `GET /api/user/profile`: Mengambil profil user berdasarkan email/id.
   - `PUT /api/user/profile`: Memperbarui data pengguna.
+  - `GET /api/user/avatar?user_id=1`: Mengambil foto profil pengguna.
+  - `POST /api/user/avatar`: Upload foto dengan `multipart/form-data` (`user_id` dan file `photo`); format JPG/PNG/WEBP, maksimal 1 MB.
+  - `DELETE /api/user/avatar?user_id=1`: Menghapus foto profil dan mengembalikan avatar default.
+  - Foto profil disimpan sebagai data BLOB (`foto_profil`) pada baris pengguna di tabel `pengguna`, bersama username dan data akun lain. Format gambar disimpan pada kolom `foto_profil_mime`. Tidak ada tabel profil, folder foto profil, maupun skrip migrasi terpisah.
+  - Kedua kolom foto didefinisikan langsung di skema utama `database/comicid.sql`. Backend mengasumsikan skema database sudah diimpor dan tidak mengubah struktur database saat startup.
   - `GET /api/admin/users`: Daftar seluruh pengguna (Admin User Management).
   - `POST /api/admin/users`: Tambah akun pengguna baru oleh Admin.
   - `PUT /api/admin/users`: Update role / status premium akun oleh Admin.
@@ -85,13 +90,15 @@ Implementasi backend ComicID menggunakan bahasa pemrograman **Go (Golang)** yang
 - **Static Web**:
   - `GET /`: Melayani aplikasi frontend (akses via `http://localhost:8080/`).
 
-## Cara Menjalankan
-1. Pastikan **Laragon** (atau MySQL server) sudah dijalankan (*Start All*).
-2. Jalankan berkas `run-backend.bat` di dalam folder ini, atau jalankan perintah:
+## Cara Menyiapkan dan Menjalankan
+1. Pastikan database `comicid` sudah tersedia di MySQL/MariaDB. Skema utama berada di `database/comicid.sql`; file ini membuat/memilih database `comicid` dan mendefinisikan kolom foto profil langsung di tabel `pengguna`.
+2. Pastikan struktur database yang sudah ada memiliki kolom `pengguna.foto_profil` (LONGBLOB) dan `pengguna.foto_profil_mime` (VARCHAR(50)). Jika database lokal masih memakai skema lama, perbarui struktur tabel `pengguna` sekali melalui phpMyAdmin sebelum menjalankan backend.
+3. Pastikan **Laragon** (atau MySQL server) sudah dijalankan (*Start All*).
+4. Jalankan berkas `run-backend.bat` di dalam folder ini, atau jalankan perintah:
    ```bash
    go run .
    ```
-3. Buka browser pada `http://localhost:8080/`.
+5. Buka browser pada `http://localhost:8080/`.
 
 
 ## Catatan kesesuaian SRS dan batas implementasi

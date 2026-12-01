@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -873,93 +874,141 @@ func ProfileAvatarHttpHandler(ctrl *ProfilController) http.HandlerFunc {
 			return
 		}
 
-		if r.Method == http.MethodGet {
-			userIdStr := r.URL.Query().Get("user_id")
-			userId, _ := strconv.Atoi(userIdStr)
-			if userId <= 0 {
+		const defaultAvatarPath = "/assets/coverComic/default-avatar.png"
+		parseUserID := func() int {
+			id, _ := strconv.Atoi(r.URL.Query().Get("user_id"))
+			return id
+		}
+
+		switch r.Method {
+		case http.MethodGet:
+			userID := parseUserID()
+			if userID <= 0 {
 				sendJSONError(w, http.StatusBadRequest, "Parameter user_id wajib diisi.")
 				return
 			}
 
-			profil, err := ctrl.GetProfilePicture(userId)
+			profile, err := ctrl.GetProfilePicture(userID)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			if profil == nil {
+			if profile == nil || len(profile.PhotoData) == 0 {
 				sendJSON(w, http.StatusOK, map[string]interface{}{
-					"success":   true,
-					"user_id":   userId,
-					"path_file": "../assets/default-avatar.png",
-					"is_custom": false,
+					"success": true, "user_id": userID,
+					"path_file": defaultAvatarPath, "is_custom": false,
 				})
 				return
 			}
 
 			sendJSON(w, http.StatusOK, map[string]interface{}{
-				"success":   true,
-				"data":      profil,
-				"path_file": profil.PathFile,
-				"is_custom": true,
+				"success":    true,
+				"user_id":    userID,
+				"photo_data": profile.PhotoData,
+				"mime_type":  profile.MimeType,
+				"is_custom":  true,
 			})
-		} else if r.Method == http.MethodPost {
-			body, _ := io.ReadAll(r.Body)
-			defer r.Body.Close()
 
-			var req struct {
-				UserId   int    `json:"user_id"`
-				PathFile string `json:"path_file"`
-			}
-			if err := json.Unmarshal(body, &req); err != nil {
-				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+		case http.MethodPost:
+			r.Body = http.MaxBytesReader(w, r.Body, (1<<20)+(64<<10))
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Data foto tidak valid atau melebihi batas ukuran 1 MB.")
 				return
 			}
-
-			if req.UserId <= 0 || strings.TrimSpace(req.PathFile) == "" {
-				sendJSONError(w, http.StatusBadRequest, "Parameter user_id dan path_file wajib diisi.")
-				return
+			if r.MultipartForm != nil {
+				defer r.MultipartForm.RemoveAll()
 			}
 
-			ok, err := ctrl.SetProfilePicture(req.UserId, req.PathFile)
-			if err != nil {
-				sendJSONError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-
-			sendJSON(w, http.StatusOK, map[string]interface{}{
-				"success":   ok,
-				"message":   "Foto profil berhasil disimpan.",
-				"path_file": req.PathFile,
-			})
-		} else if r.Method == http.MethodDelete {
-			userIdStr := r.URL.Query().Get("user_id")
-			userId, _ := strconv.Atoi(userIdStr)
-			if userId <= 0 {
-				body, _ := io.ReadAll(r.Body)
-				defer r.Body.Close()
-				var req struct {
-					UserId int `json:"user_id"`
-				}
-				_ = json.Unmarshal(body, &req)
-				userId = req.UserId
-			}
-
-			if userId <= 0 {
+			userID, _ := strconv.Atoi(r.FormValue("user_id"))
+			if userID <= 0 {
 				sendJSONError(w, http.StatusBadRequest, "Parameter user_id wajib diisi.")
 				return
 			}
 
-			ok, err := ctrl.DeleteProfilePicture(userId)
+			file, fileHeaderInfo, err := r.FormFile("photo")
+			if err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Pilih foto profil terlebih dahulu.")
+				return
+			}
+			defer file.Close()
+
+			if fileHeaderInfo.Size <= 0 || fileHeaderInfo.Size > 1<<20 {
+				sendJSONError(w, http.StatusBadRequest, "Ukuran foto maksimal 1 MB.")
+				return
+			}
+
+			ext := strings.ToLower(filepath.Ext(fileHeaderInfo.Filename))
+			mimeType := ""
+			switch ext {
+			case ".jpg", ".jpeg":
+				mimeType = "image/jpeg"
+			case ".png":
+				mimeType = "image/png"
+			case ".webp":
+				mimeType = "image/webp"
+			default:
+				sendJSONError(w, http.StatusBadRequest, "Format foto harus JPG, PNG, atau WEBP.")
+				return
+			}
+			if !validImageFile(file, ext) {
+				sendJSONError(w, http.StatusBadRequest, "Isi file tidak sesuai dengan format gambar.")
+				return
+			}
+
+			photoData, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
+			if err != nil || len(photoData) == 0 || len(photoData) > 1<<20 {
+				sendJSONError(w, http.StatusBadRequest, "Foto profil gagal dibaca atau melebihi batas 1 MB.")
+				return
+			}
+
+			ok, err := ctrl.SetProfilePicture(userID, photoData, mimeType)
+			if err != nil || !ok {
+				if err != nil {
+					sendJSONError(w, http.StatusInternalServerError, err.Error())
+				} else {
+					sendJSONError(w, http.StatusInternalServerError, "Foto profil gagal disimpan ke database.")
+				}
+				return
+			}
+
+			sendJSON(w, http.StatusOK, map[string]interface{}{
+				"success":    true,
+				"message":    "Foto profil berhasil disimpan ke database.",
+				"user_id":    userID,
+				"photo_data": photoData,
+				"mime_type":  mimeType,
+				"is_custom":  true,
+			})
+
+		case http.MethodDelete:
+			userID := parseUserID()
+			if userID <= 0 {
+				var req struct {
+					UserID int `json:"user_id"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
+					userID = req.UserID
+				}
+			}
+			if userID <= 0 {
+				sendJSONError(w, http.StatusBadRequest, "Parameter user_id wajib diisi.")
+				return
+			}
+
+			_, err := ctrl.DeleteProfilePicture(userID)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
 
 			sendJSON(w, http.StatusOK, map[string]interface{}{
-				"success": ok,
-				"message": "Foto profil berhasil dihapus dan dikembalikan ke default.",
+				"success":   true,
+				"message":   "Foto profil berhasil dihapus dan dikembalikan ke default.",
+				"path_file": defaultAvatarPath,
+				"is_custom": false,
 			})
-		} else {
+
+		default:
 			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 		}
 	}

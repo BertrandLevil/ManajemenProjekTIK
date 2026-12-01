@@ -83,9 +83,9 @@ type UserDTO struct {
 }
 
 type ProfilDTO struct {
-	Id       int    `json:"id"`
-	IdUser   int    `json:"user_id"`
-	PathFile string `json:"path_file"`
+	IdUser    int    `json:"user_id"`
+	PhotoData []byte `json:"photo_data"`
+	MimeType  string `json:"mime_type"`
 }
 
 type ComicViewDTO struct {
