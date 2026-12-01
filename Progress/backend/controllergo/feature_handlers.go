@@ -226,8 +226,14 @@ func ComicsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 				CreatorId   int    `json:"creator_id"`
 				IdKreator   int    `json:"id_kreator"`
 				Title       string `json:"title"`
+				Author      string `json:"author"`
 				Description string `json:"description"`
 				Studio      string `json:"studio"`
+				Category    string `json:"category"`
+				Genre       string `json:"genre"`
+				Color       string `json:"color"`
+				Status      string `json:"status"`
+				Cover       string `json:"cover"`
 				CategoryIds []int  `json:"category_ids"`
 			}
 			_ = json.Unmarshal(body, &req)
@@ -235,7 +241,7 @@ func ComicsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if creatorId <= 0 {
 				creatorId = req.IdKreator
 			}
-			newId, err := ctrl.CreateKomik(creatorId, req.Title, req.Description, req.Studio, req.CategoryIds)
+			newId, err := ctrl.CreateKomik(creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -281,8 +287,14 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 				CreatorId   int    `json:"creator_id"`
 				IdKreator   int    `json:"id_kreator"`
 				Title       string `json:"title"`
+				Author      string `json:"author"`
 				Description string `json:"description"`
 				Studio      string `json:"studio"`
+				Category    string `json:"category"`
+				Genre       string `json:"genre"`
+				Color       string `json:"color"`
+				Status      string `json:"status"`
+				Cover       string `json:"cover"`
 				CategoryIds []int  `json:"category_ids"`
 			}
 			_ = json.Unmarshal(body, &req)
@@ -293,7 +305,7 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if creatorId <= 0 {
 				creatorId = req.IdKreator
 			}
-			ok, err := ctrl.UpdateKomik(req.Id, creatorId, req.Title, req.Description, req.Studio, req.CategoryIds)
+			ok, err := ctrl.UpdateKomik(req.Id, creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -760,11 +772,18 @@ func UserProfileHttpHandler(ctrl *UserController) http.HandlerFunc {
 			defer r.Body.Close()
 			var req struct {
 				Id       int    `json:"id"`
+				UserId   int    `json:"user_id"`
 				Username string `json:"username"`
 				Email    string `json:"email"`
 				Password string `json:"password"`
 			}
-			_ = json.Unmarshal(body, &req)
+			if err := json.Unmarshal(body, &req); err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+				return
+			}
+			if req.Id <= 0 {
+				req.Id = req.UserId
+			}
 			ok, err := ctrl.UpdateProfile(req.Id, req.Username, req.Email, req.Password)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())

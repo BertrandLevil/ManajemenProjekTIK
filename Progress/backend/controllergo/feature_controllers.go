@@ -2,10 +2,33 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 )
+
+func normalizeJSONField(value string) interface{} {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	if json.Valid([]byte(value)) {
+		return value
+	}
+	items := strings.Split(value, ",")
+	clean := make([]string, 0, len(items))
+	for _, item := range items {
+		if item = strings.TrimSpace(item); item != "" {
+			clean = append(clean, item)
+		}
+	}
+	encoded, err := json.Marshal(clean)
+	if err != nil {
+		return nil
+	}
+	return string(encoded)
+}
 
 type KategoriController struct{}
 
@@ -494,7 +517,7 @@ func (c *KomikController) GetKomikById(id int) (*KomikDTO, error) {
 	return &k, nil
 }
 
-func (c *KomikController) CreateKomik(idKreator int, title, desc, studio string, catIds []int) (int, error) {
+func (c *KomikController) CreateKomik(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (int, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		LogStatus("KomikController", "CreateKomik", "FAILED", "Judul komik tidak boleh kosong")
@@ -507,8 +530,10 @@ func (c *KomikController) CreateKomik(idKreator int, title, desc, studio string,
 		return 0, err
 	}
 
-	res, err := conn.Exec("INSERT INTO komik (creatorID, title, description, studio, rating) VALUES (?, ?, ?, ?, 0.00)",
-		idKreator, title, desc, studio)
+	res, err := conn.Exec(`INSERT INTO komik
+		(creatorID, title, author, description, studio, category, genre, color, status, cover, rating)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00)`,
+		idKreator, title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover)
 	if err != nil {
 		LogStatus("KomikController", "CreateKomik", "ERROR", "Gagal insert komik '%s': %v", title, err)
 		return 0, err
@@ -530,7 +555,7 @@ func (c *KomikController) CreateKomik(idKreator int, title, desc, studio string,
 	return int(newId), nil
 }
 
-func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, desc, studio string, catIds []int) (bool, error) {
+func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (bool, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		LogStatus("KomikController", "UpdateKomik", "FAILED", "Judul komik tidak boleh kosong")
@@ -545,16 +570,17 @@ func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, desc, studi
 
 	res, err := conn.Exec(
 		`UPDATE komik
-    SET title = ?, description = ?, studio = ?
+    SET title = ?, author = ?, description = ?, studio = ?, category = ?,
+		genre = ?, color = ?, status = ?, cover = ?
     WHERE id = ? AND creatorID = ?`,
-		title, desc, studio, idKomik, idKreator,
+		title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, idKomik, idKreator,
 	)
 	if err != nil {
 		LogStatus("KomikController", "UpdateKomik", "ERROR", "Gagal update komik ID %d: %v", idKomik, err)
 		return false, err
 	}
 
-	if len(catIds) > 0 {
+	{
 		_, _ = conn.Exec("DELETE FROM komik_kategori WHERE id_komik = ?", idKomik)
 		for _, cid := range catIds {
 			if cid > 0 {
@@ -1206,8 +1232,20 @@ func (c *UserController) UpdateProfile(id int, newUsername, newEmail, newPasswor
 		return false, err
 	}
 
-	if id <= 0 && strings.TrimSpace(newEmail) != "" {
-		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE LOWER(email) = LOWER(?)", strings.TrimSpace(newEmail)).Scan(&id)
+	if id <= 0 {
+		lookup := strings.TrimSpace(newEmail)
+		if lookup == "" {
+			lookup = strings.TrimSpace(newUsername)
+		}
+		if lookup != "" {
+			err = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?) LIMIT 1", lookup, lookup).Scan(&id)
+			if err != nil {
+				return false, err
+			}
+		}
+	}
+	if id <= 0 {
+		return false, errors.New("ID pengguna tidak ditemukan untuk update profil")
 	}
 
 	updates := make([]string, 0)
@@ -1541,4 +1579,3 @@ func (c *ComicViewsController) GetComicViews(idComic int) (int, error) {
 	LogStatus("ComicViewsController", "GetComicViews", "SUCCESS", "Total view komik ID %d adalah %d views", idComic, count)
 	return count, nil
 }
-
