@@ -95,6 +95,12 @@ export function header() {
                     >
                             Manajemen Data Komik
                     </a>
+                    <a
+                        class="nav-link ${currentPage === "analisis-kreator" ? "active" : ""}"
+                        href="analisisKreator.html"
+                    >
+                        Analisis Kreator
+                    </a>
                 `: ""}
 
                 ${isAdmin ? `

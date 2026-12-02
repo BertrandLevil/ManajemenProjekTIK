@@ -229,6 +229,13 @@ export function frontManajemenDataKomik() {
                     >
                         ← Kembali ke Home
                     </a>
+
+                    <a
+                        href="analisisKreator.html"
+                        class="management-back-button"
+                    >
+                        Analisis Kreator
+                    </a>
                 
                     <button
                         type="button"
@@ -246,6 +253,14 @@ export function frontManajemenDataKomik() {
                 <div class="management-stat-card">
                     <span>Total Komik</span>
                     <strong id="total-comics">${myComics.length}</strong>
+                </div>
+                <div class="management-stat-card">
+                    <span>Total Chapter Terbit</span>
+                    <strong id="total-chapters-stat">0</strong>
+                </div>
+                <div class="management-stat-card">
+                    <span>Rata-rata Rating</span>
+                    <strong id="avg-rating-stat">0.00</strong>
                 </div>
             </section>
 
@@ -650,6 +665,19 @@ export function frontManajemenDataKomik() {
         document.getElementById("total-comics").textContent =
             myComics.length;
 
+        const totalChaptersStatEl = document.getElementById("total-chapters-stat");
+        if (totalChaptersStatEl) {
+            const totalCh = myComics.reduce((sum, c) => sum + (Number(c.chapter) || 0), 0);
+            totalChaptersStatEl.textContent = totalCh.toLocaleString("id-ID");
+        }
+
+        const avgRatingStatEl = document.getElementById("avg-rating-stat");
+        if (avgRatingStatEl) {
+            const rated = myComics.map(c => Number(c.rating) || 0).filter(r => r > 0);
+            const avg = rated.length ? (rated.reduce((a, b) => a + b, 0) / rated.length) : 0;
+            avgRatingStatEl.textContent = avg.toFixed(2);
+        }
+
         document.getElementById("comic-count").textContent =
             `${comicList.length} Komik`;
 
@@ -742,6 +770,14 @@ export function frontManajemenDataKomik() {
                             >
                                 Hapus Komik
                             </button>
+
+                            <a
+                                class="management-chapter-button"
+                                href="analisisKreator.html?comic_id=${encodeURIComponent(comic.id)}"
+                                style="text-align:center; text-decoration:none;"
+                            >
+                                Analisis Komik
+                            </a>
                         </div>
 
                     </div>
