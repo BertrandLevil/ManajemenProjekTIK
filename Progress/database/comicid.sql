@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Nov 27, 2026 at 08:50 AM
+-- Generation Time: Dec 02, 2026 at 08:33 AM
 -- Server version: 8.0.30
 -- PHP Version: 8.1.10
 
@@ -238,6 +238,21 @@ CREATE TABLE `komik_kategori` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `pengajuan_kreator`
+--
+
+CREATE TABLE `pengajuan_kreator` (
+  `id_pengajuan` int NOT NULL,
+  `id_pengguna` int NOT NULL,
+  `alasan` varchar(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `pengalaman` varchar(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` enum('Pending','Approved','Rejected') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Pending',
+  `tanggal_pengajuan` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `pengguna`
 --
 
@@ -319,6 +334,19 @@ INSERT INTO `transaksi` (`id_transaksi`, `id_pengguna`, `metode_pembayaran`, `st
 (10, 7, 'Kartu Debit', 'Berhasil', 75000.00, '2026-01-14 19:10:00'),
 (11, 1, 'QRIS', 'Menunggu', 30000.00, '2026-11-11 07:37:37');
 
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `upgrade_kreator`
+--
+
+CREATE TABLE `upgrade_kreator` (
+  `id_upgrade` int NOT NULL,
+  `id_pengajuan` int NOT NULL,
+  `id_pengguna` int NOT NULL,
+  `tanggal_upgrade` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 --
 -- Indexes for dumped tables
 --
@@ -390,6 +418,13 @@ ALTER TABLE `komik_kategori`
   ADD KEY `fk_kk_kategori` (`id_kategori`);
 
 --
+-- Indexes for table `pengajuan_kreator`
+--
+ALTER TABLE `pengajuan_kreator`
+  ADD PRIMARY KEY (`id_pengajuan`),
+  ADD UNIQUE KEY `uq_pengajuan_pengguna` (`id_pengguna`);
+
+--
 -- Indexes for table `pengguna`
 --
 ALTER TABLE `pengguna`
@@ -410,6 +445,14 @@ ALTER TABLE `profil`
 ALTER TABLE `transaksi`
   ADD PRIMARY KEY (`id_transaksi`),
   ADD KEY `fk_transaksi_pengguna` (`id_pengguna`);
+
+--
+-- Indexes for table `upgrade_kreator`
+--
+ALTER TABLE `upgrade_kreator`
+  ADD PRIMARY KEY (`id_upgrade`),
+  ADD UNIQUE KEY `uq_upgrade_pengajuan` (`id_pengajuan`),
+  ADD KEY `fk_upgrade_pengguna` (`id_pengguna`);
 
 --
 -- AUTO_INCREMENT for dumped tables
@@ -470,6 +513,12 @@ ALTER TABLE `komik_kategori`
   MODIFY `id_komik_kategori` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
 
 --
+-- AUTO_INCREMENT for table `pengajuan_kreator`
+--
+ALTER TABLE `pengajuan_kreator`
+  MODIFY `id_pengajuan` int NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `pengguna`
 --
 ALTER TABLE `pengguna`
@@ -486,6 +535,12 @@ ALTER TABLE `profil`
 --
 ALTER TABLE `transaksi`
   MODIFY `id_transaksi` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=12;
+
+--
+-- AUTO_INCREMENT for table `upgrade_kreator`
+--
+ALTER TABLE `upgrade_kreator`
+  MODIFY `id_upgrade` int NOT NULL AUTO_INCREMENT;
 
 --
 -- Constraints for dumped tables
@@ -538,6 +593,12 @@ ALTER TABLE `komik_kategori`
   ADD CONSTRAINT `fk_kk_komik` FOREIGN KEY (`id_komik`) REFERENCES `komik` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 --
+-- Constraints for table `pengajuan_kreator`
+--
+ALTER TABLE `pengajuan_kreator`
+  ADD CONSTRAINT `fk_pengajuan_pengguna` FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
 -- Constraints for table `profil`
 --
 ALTER TABLE `profil`
@@ -548,6 +609,13 @@ ALTER TABLE `profil`
 --
 ALTER TABLE `transaksi`
   ADD CONSTRAINT `fk_transaksi_pengguna` FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `upgrade_kreator`
+--
+ALTER TABLE `upgrade_kreator`
+  ADD CONSTRAINT `fk_upgrade_pengajuan` FOREIGN KEY (`id_pengajuan`) REFERENCES `pengajuan_kreator` (`id_pengajuan`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_upgrade_pengguna` FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE RESTRICT ON UPDATE CASCADE;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
