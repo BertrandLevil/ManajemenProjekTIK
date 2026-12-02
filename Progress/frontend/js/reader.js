@@ -1,5 +1,5 @@
 import { comics as defaultComics } from "./data.js";
-import { header } from "./header.js";
+import { header, setupSidebar } from "./header.js";
 import { frontReview } from "./review.js";
 
 function getAllComics() {
@@ -179,6 +179,8 @@ export async function frontReader() {
 
             </main>
         `;
+        
+        setupSidebar();
 
         frontReview(comic, chapterNumber);
         updateThemeButtonIfAvailable();
@@ -205,7 +207,6 @@ export async function frontReader() {
             if (chapterId > 0) {
                 await renderChapterImages(chapterId);
 
-                // Rekam riwayat baca pengguna ke controllergo backend
                 const userId = parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
                 if (userId > 0) {
                     const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
@@ -483,6 +484,7 @@ function showError(app, message) {
             </section>
         </main>
     `;
+    setupSidebar();
 }
 
 function updateThemeButtonIfAvailable() {

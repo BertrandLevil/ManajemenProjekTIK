@@ -2,10 +2,33 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 )
+
+func normalizeJSONField(value string) interface{} {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	if json.Valid([]byte(value)) {
+		return value
+	}
+	items := strings.Split(value, ",")
+	clean := make([]string, 0, len(items))
+	for _, item := range items {
+		if item = strings.TrimSpace(item); item != "" {
+			clean = append(clean, item)
+		}
+	}
+	encoded, err := json.Marshal(clean)
+	if err != nil {
+		return nil
+	}
+	return string(encoded)
+}
 
 type KategoriController struct{}
 
@@ -494,7 +517,7 @@ func (c *KomikController) GetKomikById(id int) (*KomikDTO, error) {
 	return &k, nil
 }
 
-func (c *KomikController) CreateKomik(idKreator int, title, desc, studio string, catIds []int) (int, error) {
+func (c *KomikController) CreateKomik(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (int, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		LogStatus("KomikController", "CreateKomik", "FAILED", "Judul komik tidak boleh kosong")
@@ -507,8 +530,10 @@ func (c *KomikController) CreateKomik(idKreator int, title, desc, studio string,
 		return 0, err
 	}
 
-	res, err := conn.Exec("INSERT INTO komik (creatorID, title, description, studio, rating) VALUES (?, ?, ?, ?, 0.00)",
-		idKreator, title, desc, studio)
+	res, err := conn.Exec(`INSERT INTO komik
+		(creatorID, title, author, description, studio, category, genre, color, status, cover, rating)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00)`,
+		idKreator, title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover)
 	if err != nil {
 		LogStatus("KomikController", "CreateKomik", "ERROR", "Gagal insert komik '%s': %v", title, err)
 		return 0, err
@@ -530,7 +555,7 @@ func (c *KomikController) CreateKomik(idKreator int, title, desc, studio string,
 	return int(newId), nil
 }
 
-func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, desc, studio string, catIds []int) (bool, error) {
+func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (bool, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		LogStatus("KomikController", "UpdateKomik", "FAILED", "Judul komik tidak boleh kosong")
@@ -545,16 +570,17 @@ func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, desc, studi
 
 	res, err := conn.Exec(
 		`UPDATE komik
-    SET title = ?, description = ?, studio = ?
+    SET title = ?, author = ?, description = ?, studio = ?, category = ?,
+		genre = ?, color = ?, status = ?, cover = ?
     WHERE id = ? AND creatorID = ?`,
-		title, desc, studio, idKomik, idKreator,
+		title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, idKomik, idKreator,
 	)
 	if err != nil {
 		LogStatus("KomikController", "UpdateKomik", "ERROR", "Gagal update komik ID %d: %v", idKomik, err)
 		return false, err
 	}
 
-	if len(catIds) > 0 {
+	{
 		_, _ = conn.Exec("DELETE FROM komik_kategori WHERE id_komik = ?", idKomik)
 		for _, cid := range catIds {
 			if cid > 0 {
@@ -1206,8 +1232,20 @@ func (c *UserController) UpdateProfile(id int, newUsername, newEmail, newPasswor
 		return false, err
 	}
 
-	if id <= 0 && strings.TrimSpace(newEmail) != "" {
-		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE LOWER(email) = LOWER(?)", strings.TrimSpace(newEmail)).Scan(&id)
+	if id <= 0 {
+		lookup := strings.TrimSpace(newEmail)
+		if lookup == "" {
+			lookup = strings.TrimSpace(newUsername)
+		}
+		if lookup != "" {
+			err = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?) LIMIT 1", lookup, lookup).Scan(&id)
+			if err != nil {
+				return false, err
+			}
+		}
+	}
+	if id <= 0 {
+		return false, errors.New("ID pengguna tidak ditemukan untuk update profil")
 	}
 
 	updates := make([]string, 0)
@@ -1244,6 +1282,20 @@ func (c *UserController) UpdateProfile(id int, newUsername, newEmail, newPasswor
 		LogStatus("UserController", "UpdateProfile", "SUCCESS", "Profil User ID %d berhasil diperbarui", id)
 		return true, nil
 	}
+
+	// MySQL dapat melaporkan 0 affected rows ketika nilai yang dikirim sama
+	// dengan nilai yang sudah tersimpan. Pastikan user-nya tetap ada agar
+	// penyimpanan profil tanpa perubahan dianggap berhasil.
+	var existingUser int
+	if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", id).Scan(&existingUser); err != nil {
+		LogStatus("UserController", "UpdateProfile", "ERROR", "Gagal memverifikasi User ID %d setelah update: %v", id, err)
+		return false, err
+	}
+	if existingUser > 0 {
+		LogStatus("UserController", "UpdateProfile", "SUCCESS", "Profil User ID %d sudah sesuai dengan data tersimpan", id)
+		return true, nil
+	}
+
 	LogStatus("UserController", "UpdateProfile", "NOT_FOUND", "User ID %d tidak ditemukan untuk update profil", id)
 	return false, nil
 }
@@ -1380,4 +1432,177 @@ func (c *UserController) DeleteUserByAdmin(id int) (bool, error) {
 	}
 	LogStatus("UserController", "DeleteUserByAdmin", "NOT_FOUND", "User ID %d tidak ditemukan untuk dihapus", id)
 	return false, nil
+}
+
+type ProfilController struct{}
+
+func NewProfilController() *ProfilController {
+	return &ProfilController{}
+}
+
+func (c *ProfilController) GetProfilePicture(idUser int) (*ProfilDTO, error) {
+	if idUser <= 0 {
+		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
+		return nil, errors.New("ID pengguna tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
+		return nil, err
+	}
+	var photoData []byte
+	var mimeType sql.NullString
+	err = conn.QueryRow(`
+		SELECT foto_profil, foto_profil_mime
+		FROM pengguna
+		WHERE id_pengguna = ? LIMIT 1`, idUser).Scan(&photoData, &mimeType)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Gagal mengambil foto profil user ID %d: %v", idUser, err)
+		return nil, err
+	}
+	if len(photoData) == 0 {
+		return nil, nil
+	}
+
+	profile := &ProfilDTO{
+		IdUser:    idUser,
+		PhotoData: photoData,
+		MimeType:  mimeType.String,
+	}
+	LogStatus("ProfilController", "GetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil diambil dari tabel pengguna", idUser)
+	return profile, nil
+}
+
+func (c *ProfilController) SetProfilePicture(idUser int, photoData []byte, mimeType string) (bool, error) {
+	if idUser <= 0 {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
+		return false, errors.New("ID pengguna tidak valid")
+	}
+	if len(photoData) == 0 || len(photoData) > 1<<20 {
+		return false, errors.New("Data foto kosong atau melebihi batas 1 MB")
+	}
+	mimeType = strings.ToLower(strings.TrimSpace(mimeType))
+	if mimeType != "image/jpeg" && mimeType != "image/png" && mimeType != "image/webp" {
+		return false, errors.New("Format foto harus JPG, PNG, atau WEBP")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
+		return false, err
+	}
+	result, err := conn.Exec(`
+		UPDATE pengguna
+		SET foto_profil = ?, foto_profil_mime = ?
+		WHERE id_pengguna = ?`, photoData, mimeType, idUser)
+	if err != nil {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal menyimpan foto profil user ID %d: %v", idUser, err)
+		return false, err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		var exists int
+		if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", idUser).Scan(&exists); err != nil {
+			return false, err
+		}
+		if exists == 0 {
+			return false, errors.New("Pengguna tidak ditemukan")
+		}
+	}
+
+	LogStatus("ProfilController", "SetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil disimpan di kolom pengguna", idUser)
+	return true, nil
+}
+
+func (c *ProfilController) DeleteProfilePicture(idUser int) (bool, error) {
+	if idUser <= 0 {
+		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
+		return false, errors.New("ID pengguna tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
+		return false, err
+	}
+	result, err := conn.Exec(`
+		UPDATE pengguna
+		SET foto_profil = NULL, foto_profil_mime = NULL
+		WHERE id_pengguna = ?`, idUser)
+	if err != nil {
+		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Gagal menghapus foto profil user ID %d: %v", idUser, err)
+		return false, err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		var exists int
+		if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", idUser).Scan(&exists); err != nil {
+			return false, err
+		}
+		if exists == 0 {
+			return false, errors.New("Pengguna tidak ditemukan")
+		}
+	}
+
+	LogStatus("ProfilController", "DeleteProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil dihapus dari tabel pengguna", idUser)
+	return true, nil
+}
+
+type ComicViewsController struct{}
+
+func NewComicViewsController() *ComicViewsController {
+	return &ComicViewsController{}
+}
+
+func (c *ComicViewsController) RecordView(idComic int, idPengguna *int) (bool, error) {
+	if idComic <= 0 {
+		LogStatus("ComicViewsController", "RecordView", "FAILED", "ID komik tidak valid: %d", idComic)
+		return false, errors.New("ID komik tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ComicViewsController", "RecordView", "FAILED", "Koneksi database gagal untuk komik ID %d: %v", idComic, err)
+		return false, err
+	}
+
+	var errExec error
+	if idPengguna != nil && *idPengguna > 0 {
+		_, errExec = conn.Exec("INSERT INTO comic_views (id_comic, id_pengguna, viewed_at) VALUES (?, ?, NOW())", idComic, *idPengguna)
+	} else {
+		_, errExec = conn.Exec("INSERT INTO comic_views (id_comic, id_pengguna, viewed_at) VALUES (?, NULL, NOW())", idComic)
+	}
+
+	if errExec != nil {
+		LogStatus("ComicViewsController", "RecordView", "FAILED", "Gagal mencatat view untuk komik ID %d: %v", idComic, errExec)
+		return false, errExec
+	}
+
+	LogStatus("ComicViewsController", "RecordView", "SUCCESS", "Berhasil mencatat view untuk komik ID %d", idComic)
+	return true, nil
+}
+
+func (c *ComicViewsController) GetComicViews(idComic int) (int, error) {
+	if idComic <= 0 {
+		LogStatus("ComicViewsController", "GetComicViews", "FAILED", "ID komik tidak valid: %d", idComic)
+		return 0, errors.New("ID komik tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("ComicViewsController", "GetComicViews", "FAILED", "Koneksi database gagal untuk komik ID %d: %v", idComic, err)
+		return 0, err
+	}
+
+	var count int
+	err = conn.QueryRow("SELECT COUNT(*) FROM comic_views WHERE id_comic = ?", idComic).Scan(&count)
+	if err != nil {
+		LogStatus("ComicViewsController", "GetComicViews", "FAILED", "Gagal mengambil jumlah view komik ID %d: %v", idComic, err)
+		return 0, err
+	}
+
+	LogStatus("ComicViewsController", "GetComicViews", "SUCCESS", "Total view komik ID %d adalah %d views", idComic, count)
+	return count, nil
 }

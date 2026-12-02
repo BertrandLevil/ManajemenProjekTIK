@@ -81,3 +81,16 @@ type UserDTO struct {
 	Role       string `json:"role"`
 	IsPremium  bool   `json:"is_premium"`
 }
+
+type ProfilDTO struct {
+	IdUser    int    `json:"user_id"`
+	PhotoData []byte `json:"photo_data"`
+	MimeType  string `json:"mime_type"`
+}
+
+type ComicViewDTO struct {
+	IdView     int    `json:"id_view"`
+	IdComic    int    `json:"comic_id"`
+	IdPengguna *int   `json:"user_id,omitempty"`
+	ViewedAt   string `json:"viewed_at"`
+}

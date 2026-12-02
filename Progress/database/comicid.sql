@@ -2,6 +2,10 @@
 -- version 5.2.3
 -- https://www.phpmyadmin.net/
 --
+-- Database target: comicid
+CREATE DATABASE IF NOT EXISTS `comicid` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE `comicid`;
+
 -- Host: localhost:3306
 -- Generation Time: Dec 02, 2026 at 08:33 AM
 -- Server version: 8.0.30
@@ -262,7 +266,9 @@ CREATE TABLE `pengguna` (
   `email` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `password` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `role` enum('Pembaca','Kreator','Admin') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Pembaca',
-  `is_premium` tinyint(1) NOT NULL DEFAULT '0'
+  `is_premium` tinyint(1) NOT NULL DEFAULT '0',
+  `foto_profil` longblob DEFAULT NULL,
+  `foto_profil_mime` varchar(50) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -289,20 +295,6 @@ INSERT INTO `pengguna` (`id_pengguna`, `username`, `email`, `password`, `role`, 
 (17, 'Tatsuki Fujimoto', 'TatsukiFujimoto@kreator.com', 'Kreatortatsu123!', 'Kreator', 0),
 (18, 'Nightingale', 'Nightingale@kreator.com', 'Kreatornight123', 'Kreator', 1),
 (19, 'Hoyoverse', 'Hoyoverse@kreator.com', 'Kreatorhoyo123!', 'Kreator', 1);
-
--- --------------------------------------------------------
-
---
--- Table structure for table `profil`
---
-
-CREATE TABLE `profil` (
-  `id` int NOT NULL,
-  `id_user` int NOT NULL,
-  `path_file` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
 
 --
 -- Table structure for table `transaksi`
@@ -433,13 +425,6 @@ ALTER TABLE `pengguna`
   ADD UNIQUE KEY `email` (`email`);
 
 --
--- Indexes for table `profil`
---
-ALTER TABLE `profil`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `fk_profil_pengguna` (`id_user`);
-
---
 -- Indexes for table `transaksi`
 --
 ALTER TABLE `transaksi`
@@ -525,12 +510,6 @@ ALTER TABLE `pengguna`
   MODIFY `id_pengguna` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=20;
 
 --
--- AUTO_INCREMENT for table `profil`
---
-ALTER TABLE `profil`
-  MODIFY `id` int NOT NULL AUTO_INCREMENT;
-
---
 -- AUTO_INCREMENT for table `transaksi`
 --
 ALTER TABLE `transaksi`
@@ -593,6 +572,7 @@ ALTER TABLE `komik_kategori`
   ADD CONSTRAINT `fk_kk_komik` FOREIGN KEY (`id_komik`) REFERENCES `komik` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 --
+<<<<<<< HEAD
 -- Constraints for table `pengajuan_kreator`
 --
 ALTER TABLE `pengajuan_kreator`
@@ -605,6 +585,8 @@ ALTER TABLE `profil`
   ADD CONSTRAINT `fk_profil_pengguna` FOREIGN KEY (`id_user`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 --
+=======
+>>>>>>> 13bdc9454cb9e37aded7dc9ed3925e668721690c
 -- Constraints for table `transaksi`
 --
 ALTER TABLE `transaksi`

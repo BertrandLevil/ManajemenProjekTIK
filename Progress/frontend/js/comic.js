@@ -329,6 +329,7 @@ export function frontComicDetail() {
                             <p><strong>Genre:</strong> ${escapeHTML(genres)}</p>
                             <p><strong>Status:</strong> ${escapeHTML(comic.status || "-")}</p>
                             <p><strong>Jumlah chapter:</strong> ${totalChapters}</p>
+                            <p><strong>Total Views:</strong> <span id="comic-views-count">-</span></p>
                         </div>
 
                         <div class="comic-description">
@@ -422,6 +423,32 @@ export function frontComicDetail() {
         
         bindPagination();
         frontReview(comic);
+
+        // Catat dan tampilkan jumlah views komik dari database (tabel comic_views)
+        const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
+        const currentUserId = getBookmarkUserId();
+        const payload = {
+            comic_id: Number(comic.id),
+            user_id: currentUserId ? Number(currentUserId) : null
+        };
+
+        fetch(`${apiBase}/api/comics/view`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        }).catch(err => console.warn("Pencatatan view komik:", err));
+
+        fetch(`${apiBase}/api/comics/views?comic_id=${comic.id}`)
+            .then(res => res.json())
+            .then(data => {
+                if (data && data.success && typeof data.views === "number") {
+                    const viewsEl = document.getElementById("comic-views-count");
+                    if (viewsEl) {
+                        viewsEl.textContent = `${data.views.toLocaleString()} views`;
+                    }
+                }
+            })
+            .catch(err => console.warn("Gagal memuat total view komik:", err));
     }
     frontPage();    
 }

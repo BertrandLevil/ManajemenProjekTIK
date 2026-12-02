@@ -6,6 +6,8 @@ import { frontUpgradeCreator } from "./upgradeCreator.js";
 import { frontPengajuanCreator } from "./pengajuanCreator.js";
 import { frontManajemenDataKomik } from "./manajemenDataKomik.js";
 import { frontManajemenUser } from "./manajemenUser.js";
+import { frontManajemenAnalisis } from "./manajemenAnalisis.js";
+import { frontAnalisisKreator } from "./analisisKreator.js";
 import { setupSidebar } from "./header.js";
 import { initTheme, updateThemeButton } from "./theme.js";
 import { frontComicDetail } from "./comic.js";
@@ -61,6 +63,12 @@ document.addEventListener("DOMContentLoaded", () => {
             break;
         case "manajemen-user":
             frontManajemenUser();
+            break;
+        case "manajemen-analisis":
+            frontManajemenAnalisis();
+            break;
+        case "analisis-kreator":
+            frontAnalisisKreator();
             break;
         case "manajemen-data-komik":
             frontManajemenDataKomik();

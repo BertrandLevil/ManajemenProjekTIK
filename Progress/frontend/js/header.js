@@ -95,6 +95,12 @@ export function header() {
                     >
                             Manajemen Data Komik
                     </a>
+                    <a
+                        class="nav-link ${currentPage === "analisis-kreator" ? "active" : ""}"
+                        href="analisisKreator.html"
+                    >
+                        Analisis Kreator
+                    </a>
                 `: ""}
 
                 ${isAdmin ? `
@@ -103,6 +109,12 @@ export function header() {
                         href="manajemenUser.html"
                     >
                         Manajemen User
+                    </a>
+                    <a
+                        class="nav-link ${currentPage === "manajemen-analisis" ? "active" : ""}"
+                        href="manajemenAnalisis.html"
+                    >
+                        Manajemen Analisis
                     </a>
                     <a
                         class="nav-link ${currentPage === "pengajuan-creator" ? "active" : ""}"
@@ -137,9 +149,7 @@ export function header() {
                                 <a class="profile-link" href="profile.html" title="Profil">
                                     <img
                                         class="profile-avatar"
-                                        src="${localStorage.getItem(
-                                            `comicid_profile_photo_${localStorage.getItem("comicid_logged_in_email")}`
-                                        ) || "../assets/default-avatar.png"}"
+                                        src="../assets/coverComic/default-avatar.png"
                                         alt="Foto profil"
                                     >
                                 </a>
@@ -205,4 +215,47 @@ export function setupSidebar() {
             closeSidebar();
         }
     });
+
+    refreshSidebarProfile();
+}
+
+async function refreshSidebarProfile() {
+    if (localStorage.getItem("comicid_logged_in") !== "true") return;
+
+    const userId = Number.parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
+    const email = localStorage.getItem("comicid_logged_in_email") || "";
+    const usernameElement = document.querySelector(".sidebar-username");
+    const avatarElement = document.querySelector(".sidebar-profile .profile-avatar");
+    if (!userId) return;
+
+    const apiBase = window.location.protocol === "file:" ? "http://localhost:8080" : "";
+
+    try {
+        const response = await fetch(`${apiBase}/api/user/profile?id=${userId}`);
+        const result = await response.json();
+        if (response.ok && result.success && result.data) {
+            const username = result.data.username || "";
+            if (usernameElement && username) usernameElement.textContent = username;
+            if (email && username) {
+                localStorage.setItem(`comicid_username_${email}`, username);
+            }
+        }
+    } catch (error) {
+        console.warn("Gagal menyinkronkan nama profil di menu:", error);
+    }
+
+    try {
+        const response = await fetch(`${apiBase}/api/user/avatar?user_id=${userId}`);
+        const result = await response.json();
+        if (response.ok && result.success && avatarElement) {
+            if (result.is_custom && result.photo_data && result.mime_type) {
+                avatarElement.src = `data:${result.mime_type};base64,${result.photo_data}`;
+            } else {
+                const path = result.path_file || "/assets/coverComic/default-avatar.png";
+                avatarElement.src = path.startsWith("/") ? `${apiBase}${path}` : path;
+            }
+        }
+    } catch (error) {
+        console.warn("Gagal menyinkronkan foto profil di menu:", error);
+    }
 }
