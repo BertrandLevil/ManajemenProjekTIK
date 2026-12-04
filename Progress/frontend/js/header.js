@@ -10,6 +10,51 @@ function escapeHTML(value) {
     })[character]);
 }
 
+function renderBrandLogo(gradientId, size = 32) {
+    return `
+        <svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="32" height="32" rx="9" fill="url(#${gradientId})"/>
+            <path d="M 19.65 17.54 L 24.23 18.92 Q 23.76 20.85 22.77 22.14 Q 21.78 23.43 20.31 24.09 Q 18.84 24.75 16.57 24.75 Q 13.81 24.75 12.06 23.95 Q 10.31 23.15 9.04 21.13 Q 7.77 19.11 7.77 15.96 Q 7.77 11.76 10.01 9.51 Q 12.24 7.25 16.32 7.25 Q 19.52 7.25 21.35 8.54 Q 23.18 9.83 24.06 12.51 L 19.45 13.54 Q 19.21 12.76 18.94 12.41 Q 18.5 11.81 17.87 11.48 Q 17.23 11.16 16.45 11.16 Q 14.67 11.16 13.73 12.59 Q 13.01 13.65 13.01 15.93 Q 13.01 18.74 13.87 19.78 Q 14.72 20.83 16.27 20.83 Q 17.76 20.83 18.53 19.99 Q 19.3 19.14 19.65 17.54 Z" fill="#ffffff"/>
+            <defs>
+                <linearGradient id="${gradientId}" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+                    <stop stop-color="#a78bfa"/>
+                    <stop offset="1" stop-color="#6d28d9"/>
+                </linearGradient>
+            </defs>
+        </svg>
+    `;
+}
+
+const NAV_ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+    trending: '<path d="M12 2c.6 3.2-1.8 5-1.8 7.5 0 1.4 1 2.5 2.3 2.5 1.7 0 2.7-1.6 2.3-3.7 2.5 1.6 4.2 4.3 4.2 7.2a7 7 0 1 1-14 0c0-4.6 3.2-8.4 7-13.5Z"/>',
+    latest: '<path d="M12 3v3"/><path d="M12 18v3"/><path d="m4.9 4.9 2.1 2.1"/><path d="m17 17 2.1 2.1"/><path d="M3 12h3"/><path d="M18 12h3"/><path d="m4.9 19.1 2.1-2.1"/><path d="m17 7 2.1-2.1"/>',
+    upgrade: '<path d="m12 3 2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L4.8 8.2l5-.7L12 3Z"/>',
+    comics: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/>',
+    analytics: '<path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-6"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    submissions: '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/>',
+    premium: '<path d="M3 18h18"/><path d="m5 15-2-8 5 4 4-6 4 6 5-4-2 8H5Z"/>',
+    bookmark: '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/>'
+};
+
+function renderNavLink(href, pageKey, currentPage, iconName, label) {
+    const isActive = currentPage === pageKey;
+    const iconPaths = NAV_ICONS[iconName] || "";
+    return `
+        <a
+            class="nav-link ${isActive ? "active" : ""}"
+            href="${href}"
+            ${isActive ? 'aria-current="page"' : ""}
+        >
+            <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                ${iconPaths}
+            </svg>
+            <span class="nav-label">${label}</span>
+        </a>
+    `;
+}
+
 export function header() {
     const isLoggedIn =
         localStorage.getItem("comicid_logged_in") === "true";
@@ -19,6 +64,12 @@ export function header() {
     const isReader = isLoggedIn && role === "Pembaca";
     const isCreator = isLoggedIn && role === "Kreator";
     const isAdmin = isLoggedIn && role === "Admin";
+    const hasAccountMenu = isReader || isCreator || isAdmin;
+    const accountSectionTitle = isAdmin
+        ? "Panel Admin"
+        : isCreator
+            ? "Studio & Akun"
+            : "Akun & Fitur";
 
     return `
         <header class="site-header">
@@ -35,16 +86,7 @@ export function header() {
 
             <a class="brand" href="home.html">
                 <span class="brand-icon" aria-label="Logo ComicID">
-                    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <rect width="32" height="32" rx="9" fill="url(#comicIdLogoGrad)"/>
-                        <path d="M 19.65 17.54 L 24.23 18.92 Q 23.76 20.85 22.77 22.14 Q 21.78 23.43 20.31 24.09 Q 18.84 24.75 16.57 24.75 Q 13.81 24.75 12.06 23.95 Q 10.31 23.15 9.04 21.13 Q 7.77 19.11 7.77 15.96 Q 7.77 11.76 10.01 9.51 Q 12.24 7.25 16.32 7.25 Q 19.52 7.25 21.35 8.54 Q 23.18 9.83 24.06 12.51 L 19.45 13.54 Q 19.21 12.76 18.94 12.41 Q 18.5 11.81 17.87 11.48 Q 17.23 11.16 16.45 11.16 Q 14.67 11.16 13.73 12.59 Q 13.01 13.65 13.01 15.93 Q 13.01 18.74 13.87 19.78 Q 14.72 20.83 16.27 20.83 Q 17.76 20.83 18.53 19.99 Q 19.3 19.14 19.65 17.54 Z" fill="#ffffff"/>
-                        <defs>
-                            <linearGradient id="comicIdLogoGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-                                <stop stop-color="#a78bfa"/>
-                                <stop offset="1" stop-color="#6d28d9"/>
-                            </linearGradient>
-                        </defs>
-                    </svg>
+                    ${renderBrandLogo("comicIdLogoGrad", 32)}
                 </span>
                 <span>Comic<span class="brand-accent">ID</span></span>
             </a>
@@ -65,79 +107,47 @@ export function header() {
         <div class="sidebar-overlay" id="sidebar-overlay"></div>
 
         <aside class="sidebar" id="sidebar" aria-hidden="true">
-            <button
-                type="button"
-                class="sidebar-close"
-                id="sidebar-close"
-                aria-label="Tutup menu"
-            >
-                ✕
-            </button>
+            <div class="sidebar-header">
+                <a class="sidebar-brand" href="home.html">
+                    <span class="brand-icon" aria-hidden="true">
+                        ${renderBrandLogo("comicIdSidebarLogoGrad", 28)}
+                    </span>
+                    <span>Comic<span class="brand-accent">ID</span></span>
+                </a>
 
-            <nav class="sidebar-nav">
-                <a class="nav-link ${currentPage === "home" ? "active" : ""}" href="home.html">Beranda</a>
-                <a class="nav-link ${currentPage === "trending" ? "active" : ""}" href="trending.html">Trending</a>
-                <a class="nav-link ${currentPage === "latest" ? "active" : ""}" href="latest.html">Terbaru</a>
+                <button
+                    type="button"
+                    class="sidebar-close"
+                    id="sidebar-close"
+                    aria-label="Tutup menu"
+                >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+                    </svg>
+                </button>
+            </div>
 
-                ${isReader ? `
-                    <a
-                        class="nav-link ${currentPage === "upgrade-creator" ? "active" : ""}"
-                        href="upgradeCreator.html"
-                    >
-                        Upgrade Creator
-                    </a>
-                ` : ""}
+            <nav class="sidebar-nav" aria-label="Navigasi utama">
+                <div class="sidebar-section">
+                    <span class="sidebar-section-label">Jelajah</span>
+                    ${renderNavLink("home.html", "home", currentPage, "home", "Beranda")}
+                    ${renderNavLink("trending.html", "trending", currentPage, "trending", "Trending")}
+                    ${renderNavLink("latest.html", "latest", currentPage, "latest", "Terbaru")}
+                </div>
 
-                ${isCreator ? `
-                    <a
-                        class="nav-link ${currentPage === "manajemen-data-komik" ? "active" : ""}"
-                        href="manajemenDataKomik.html"
-                    >
-                            Manajemen Data Komik
-                    </a>
-                    <a
-                        class="nav-link ${currentPage === "analisis-kreator" ? "active" : ""}"
-                        href="analisisKreator.html"
-                    >
-                        Analisis Kreator
-                    </a>
-                `: ""}
-
-                ${isAdmin ? `
-                    <a
-                        class="nav-link ${currentPage === "manajemen-user" ? "active" : ""}"
-                        href="manajemenUser.html"
-                    >
-                        Manajemen User
-                    </a>
-                    <a
-                        class="nav-link ${currentPage === "manajemen-analisis" ? "active" : ""}"
-                        href="manajemenAnalisis.html"
-                    >
-                        Manajemen Analisis
-                    </a>
-                    <a
-                        class="nav-link ${currentPage === "pengajuan-creator" ? "active" : ""}"
-                        href="pengajuanCreator.html"
-                    >
-                        Pengajuan Creator
-                    </a>
-                ` : ""}
-                
-                ${(isReader || isCreator) ? `
-                    <a
-                        class="nav-link ${currentPage === "premium" ? "active" : ""}"
-                        href="premium.html"
-                    >
-                        Upgrade Premium
-                    </a>
-
-                    <a
-                        class="nav-link ${currentPage === "bookmark" ? "active" : ""}"
-                        href="bookmark.html"
-                    >
-                        Bookmark Saya
-                    </a>
+                ${hasAccountMenu ? `
+                    <div class="sidebar-divider" role="separator"></div>
+                    <div class="sidebar-section">
+                        <span class="sidebar-section-label">${accountSectionTitle}</span>
+                        ${isReader ? renderNavLink("upgradeCreator.html", "upgrade-creator", currentPage, "upgrade", "Upgrade Creator") : ""}
+                        ${isCreator ? renderNavLink("manajemenDataKomik.html", "manajemen-data-komik", currentPage, "comics", "Manajemen Data Komik") : ""}
+                        ${isCreator ? renderNavLink("analisisKreator.html", "analisis-kreator", currentPage, "analytics", "Analisis Kreator") : ""}
+                        ${isAdmin ? renderNavLink("manajemenUser.html", "manajemen-user", currentPage, "users", "Manajemen User") : ""}
+                        ${isAdmin ? renderNavLink("manajemenAnalisis.html", "manajemen-analisis", currentPage, "analytics", "Manajemen Analisis") : ""}
+                        ${isAdmin ? renderNavLink("pengajuanCreator.html", "pengajuan-creator", currentPage, "submissions", "Pengajuan Creator") : ""}
+                        ${(isReader || isCreator) ? renderNavLink("premium.html", "premium", currentPage, "premium", "Upgrade Premium") : ""}
+                        ${(isReader || isCreator) ? renderNavLink("bookmark.html", "bookmark", currentPage, "bookmark", "Bookmark Saya") : ""}
+                    </div>
                 ` : ""}
             </nav>
 
@@ -145,27 +155,28 @@ export function header() {
                 ${
                     isLoggedIn
                         ? `
-                            <div class="sidebar-profile">
-                                <a class="profile-link" href="profile.html" title="Profil">
-                                    <img
-                                        class="profile-avatar"
-                                        src="../assets/coverComic/default-avatar.png"
-                                        alt="Foto profil"
-                                    >
-                                </a>
-                                    
-                                <span class="sidebar-username">
-                                    ${escapeHTML(
-                                        localStorage.getItem(
-                                            `comicid_username_${localStorage.getItem("comicid_logged_in_email")}`
-                                        ) || "Pengguna ComicID"
-                                    )}
-                                </span>
-                            </div>
+                            <a class="sidebar-profile" href="profile.html" title="Buka profil">
+                                <img
+                                    class="profile-avatar"
+                                    src="../assets/coverComic/default-avatar.png"
+                                    alt="Foto profil"
+                                >
+                                <div class="sidebar-profile-info">
+                                    <span class="sidebar-username">
+                                        ${escapeHTML(
+                                            localStorage.getItem(
+                                                `comicid_username_${localStorage.getItem("comicid_logged_in_email")}`
+                                            ) || "Pengguna ComicID"
+                                        )}
+                                    </span>
+                                    <span class="sidebar-role">${escapeHTML(role || "Pembaca")}</span>
+                                </div>
+                                <span class="sidebar-profile-arrow" aria-hidden="true">›</span>
+                            </a>
                         `
                         : `
-                            <a class="login-link" href="login.html">Masuk</a>
                             <a class="signup-button" href="register.html">Daftar</a>
+                            <a class="login-link" href="login.html">Masuk</a>
                         `
                 }
             </div>
