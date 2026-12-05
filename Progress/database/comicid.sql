@@ -149,24 +149,32 @@ CREATE TABLE `histori_baca` (
 
 CREATE TABLE `kategori` (
   `id_kategori` int NOT NULL,
-  `nama_kategori` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL
+  `nama_kategori` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tipe` enum('format','genre') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'genre',
+  `deskripsi` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Dumping data for table `kategori`
 --
 
-INSERT INTO `kategori` (`id_kategori`, `nama_kategori`) VALUES
-(1, 'Aksi'),
-(5, 'Drama'),
-(3, 'Fantasi'),
-(7, 'Fiksi Ilmiah'),
-(9, 'Horor'),
-(10, 'Kehidupan'),
-(4, 'Komedi'),
-(8, 'Misteri'),
-(2, 'Petualangan'),
-(6, 'Romansa');
+INSERT INTO `kategori` (`id_kategori`, `nama_kategori`, `tipe`, `deskripsi`, `is_active`) VALUES
+(1, 'Aksi', 'genre', 'Cerita penuh pertarungan, konflik fisik, dan adegan intens.', 1),
+(2, 'Petualangan', 'genre', 'Perjalanan tokoh menjelajahi dunia dan tantangan baru.', 1),
+(3, 'Fantasi', 'genre', 'Dunia imajinatif dengan sihir, makhluk mitos, atau kekuatan supranatural.', 1),
+(4, 'Komedi', 'genre', 'Cerita ringan yang mengutamakan humor dan situasi lucu.', 1),
+(5, 'Drama', 'genre', 'Konflik emosional, hubungan antar karakter, dan dinamika kehidupan.', 1),
+(6, 'Romansa', 'genre', 'Kisah percintaan dan hubungan emosional antar tokoh.', 1),
+(7, 'Fiksi Ilmiah', 'genre', 'Konsep futuristik, teknologi canggih, atau eksplorasi luar angkasa.', 1),
+(8, 'Misteri', 'genre', 'Teka-teki, investigasi, dan rahasia yang harus dipecahkan.', 1),
+(9, 'Horor', 'genre', 'Nuansa mencekam, teror psikologis, atau elemen supranatural gelap.', 1),
+(10, 'Kehidupan', 'genre', 'Potongan kehidupan sehari-hari yang dekat dengan realitas.', 1),
+(11, 'Komik', 'format', 'Komik karya kreator lokal Indonesia dengan beragam gaya visual.', 1),
+(12, 'Manga', 'format', 'Komik asal Jepang dengan gaya panel khas dan alur baca tradisional.', 1),
+(13, 'Manhwa', 'format', 'Komik asal Korea Selatan, umumnya full color dan format scroll vertikal.', 1),
+(14, 'Manhua', 'format', 'Komik asal Tiongkok dengan ilustrasi penuh warna dan tema khas.', 1),
+(15, 'Comic', 'format', 'Komik bergaya barat atau adaptasi lintas media.', 1);
 
 -- --------------------------------------------------------
 
@@ -492,7 +500,7 @@ ALTER TABLE `histori_baca`
 -- AUTO_INCREMENT for table `kategori`
 --
 ALTER TABLE `kategori`
-  MODIFY `id_kategori` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
+  MODIFY `id_kategori` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=16;
 
 --
 -- AUTO_INCREMENT for table `komentar_rating`

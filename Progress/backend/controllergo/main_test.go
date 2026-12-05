@@ -520,6 +520,60 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "hapus kategori")
 	})
 
+	tracker.Run("controller kategori menolak tipe kategori yang tidak valid", func(a *AssertionTracker) {
+		body := `{"name":"Kategori Uji Invalid","type":"invalid_type"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/categories", bytes.NewBufferString(body))
+		rec := httptest.NewRecorder()
+		CategoriesHttpHandler(kategoriCtrl)(rec, req)
+		a.AssertEqual(http.StatusBadRequest, rec.Code, "tipe kategori tidak valid ditolak")
+	})
+
+	tracker.Run("controller kategori menolak duplikat serta mendukung filter tipe dan deskripsi", func(a *AssertionTracker) {
+		uniqueName := fmt.Sprintf("FormatUji_%d", time.Now().UnixNano())
+		createBody := fmt.Sprintf(`{"name":"%s","type":"format","description":"Format komik uji sementara","is_active":true}`, uniqueName)
+		reqCreate := httptest.NewRequest(http.MethodPost, "/api/categories", bytes.NewBufferString(createBody))
+		recCreate := httptest.NewRecorder()
+		CategoriesHttpHandler(kategoriCtrl)(recCreate, reqCreate)
+		a.Assert(recCreate.Code == http.StatusCreated || recCreate.Code == http.StatusInternalServerError, "buat format uji")
+
+		if recCreate.Code == http.StatusCreated {
+			// Duplicate name must be rejected (SRS Usecase #5 exceptional flow)
+			reqDup := httptest.NewRequest(http.MethodPost, "/api/categories", bytes.NewBufferString(createBody))
+			recDup := httptest.NewRecorder()
+			CategoriesHttpHandler(kategoriCtrl)(recDup, reqDup)
+			a.AssertEqual(http.StatusBadRequest, recDup.Code, "kategori duplikat ditolak")
+
+			// Verify type=format & active_only=true returns the created item, then delete it to clean up
+			reqList := httptest.NewRequest(http.MethodGet, "/api/categories?type=format&active_only=true", nil)
+			recList := httptest.NewRecorder()
+			CategoriesHttpHandler(kategoriCtrl)(recList, reqList)
+			a.AssertEqual(http.StatusOK, recList.Code, "filter kategori format aktif")
+
+			var listResp struct {
+				Success bool            `json:"success"`
+				Data    []KategoriModel `json:"data"`
+			}
+			_ = json.Unmarshal(recList.Body.Bytes(), &listResp)
+			var createdID int
+			for _, item := range listResp.Data {
+				if item.NamaKategori == uniqueName {
+					createdID = item.IdKategori
+					a.AssertEqual("format", item.Tipe, "tipe kategori harus format")
+					a.AssertEqual(true, item.IsActive, "status kategori harus aktif")
+					break
+				}
+			}
+			a.Assert(createdID > 0, "kategori format baru ditemukan pada list")
+
+			if createdID > 0 {
+				reqDel := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/categories/detail?id=%d", createdID), nil)
+				recDel := httptest.NewRecorder()
+				CategoriesDetailHttpHandler(kategoriCtrl)(recDel, reqDel)
+				a.AssertEqual(http.StatusOK, recDel.Code, "cleanup kategori uji berhasil")
+			}
+		}
+	})
+
 	// ==========================================
 	// 7. KOMENTAR & RATING CONTROLLER (ULASAN)
 	// ==========================================

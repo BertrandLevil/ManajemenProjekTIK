@@ -243,4 +243,78 @@ export function frontHome() {
 
     setupCarousel();
     setupSearch(allComics);
+
+    syncCategoriesFromServer();
+}
+
+function escapeChipHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[c]);
+}
+
+async function syncCategoriesFromServer() {
+    const apiBase =
+        window.location.protocol === "file:"
+            ? "http://localhost:8080"
+            : window.location.port && window.location.port !== "8080"
+                ? "http://localhost:8080"
+                : "";
+
+    try {
+        const res = await fetch(`${apiBase}/api/categories?active_only=true`);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!json.success || !Array.isArray(json.data) || json.data.length === 0) return;
+
+        const formats = json.data
+            .filter(item => item.type === "format" && item.name)
+            .map(item => ({ name: String(item.name), desc: String(item.description || "") }));
+
+        const genres = json.data
+            .filter(item => item.type !== "format" && item.name)
+            .map(item => ({ name: String(item.name), desc: String(item.description || "") }));
+
+        const categoryListEl = document.getElementById("category-list");
+        if (categoryListEl && formats.length > 0) {
+            const activeCategory = categoryListEl.querySelector(".category-chip.active")?.dataset.category || "All";
+            categoryListEl.innerHTML = [
+                { name: "All", desc: "Tampilkan semua format komik" },
+                ...formats
+            ].map(item => {
+                const isActive = item.name.toLowerCase() === activeCategory.toLowerCase();
+                return `
+                    <button class="category-chip ${isActive ? "active" : ""}"
+                            data-category="${escapeChipHTML(item.name)}"
+                            ${item.desc ? `title="${escapeChipHTML(item.desc)}"` : ""}>
+                        ${escapeChipHTML(item.name)}
+                    </button>
+                `;
+            }).join("");
+        }
+
+        const genreListEl = document.getElementById("genre-list");
+        if (genreListEl && genres.length > 0) {
+            const activeGenre = genreListEl.querySelector(".genre-chip.active")?.dataset.genre || "All";
+            genreListEl.innerHTML = [
+                { name: "All", desc: "Tampilkan semua genre" },
+                ...genres
+            ].map(item => {
+                const isActive = item.name.toLowerCase() === activeGenre.toLowerCase();
+                return `
+                    <button class="genre-chip ${isActive ? "active" : ""}"
+                            data-genre="${escapeChipHTML(item.name)}"
+                            ${item.desc ? `title="${escapeChipHTML(item.desc)}"` : ""}>
+                        ${escapeChipHTML(item.name)}
+                    </button>
+                `;
+            }).join("");
+        }
+    } catch {
+        // Fallback: keep initial rendered chips when backend is offline
+    }
 }

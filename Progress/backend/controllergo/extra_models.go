@@ -3,6 +3,10 @@ package main
 type KategoriModel struct {
 	IdKategori   int    `json:"id"`
 	NamaKategori string `json:"name"`
+	Tipe         string `json:"type"`
+	Deskripsi    string `json:"description"`
+	IsActive     bool   `json:"is_active"`
+	ComicCount   int    `json:"comic_count"`
 }
 
 type KomikDTO struct {

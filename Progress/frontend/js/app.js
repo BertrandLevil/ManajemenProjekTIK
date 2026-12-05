@@ -7,6 +7,7 @@ import { frontPengajuanCreator } from "./pengajuanCreator.js";
 import { frontManajemenDataKomik } from "./manajemenDataKomik.js";
 import { frontManajemenUser } from "./manajemenUser.js";
 import { frontManajemenAnalisis } from "./manajemenAnalisis.js";
+import { frontManajemenKategori } from "./manajemenKategori.js";
 import { frontAnalisisKreator } from "./analisisKreator.js";
 import { setupSidebar } from "./header.js";
 import { initTheme, updateThemeButton } from "./theme.js";
@@ -66,6 +67,9 @@ document.addEventListener("DOMContentLoaded", () => {
             break;
         case "manajemen-analisis":
             frontManajemenAnalisis();
+            break;
+        case "manajemen-kategori":
+            frontManajemenKategori();
             break;
         case "analisis-kreator":
             frontAnalisisKreator();

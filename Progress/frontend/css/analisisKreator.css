@@ -9,7 +9,7 @@
 .ca-container {
     background: var(--surface);
     border: 2px solid var(--line);
-    border-radius: 20px;
+    border-radius: 0;
     padding: 1.6rem 1.75rem 2.2rem;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
     position: relative;
@@ -62,7 +62,7 @@
     align-items: center;
     gap: 0.4rem;
     padding: 0.44rem 0.9rem;
-    border-radius: 10px;
+    border-radius: 0;
     font-size: 0.82rem;
     font-weight: 700;
     background: rgba(139, 92, 246, 0.14);
@@ -73,7 +73,7 @@
 .ca-profile-btn {
     width: 38px;
     height: 38px;
-    border-radius: 50%;
+    border-radius: 0;
     background: var(--surface-2);
     border: 1px solid var(--line);
     display: flex;
@@ -110,7 +110,7 @@
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text);
-    border-radius: 10px;
+    border-radius: 0;
     padding: 0.45rem 0.78rem;
     font-size: 0.82rem;
     font-weight: 600;
@@ -128,7 +128,7 @@
     display: inline-flex;
     background: var(--surface-2);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 0;
     padding: 3px;
     gap: 2px;
 }
@@ -140,7 +140,7 @@
     font-size: 0.8rem;
     font-weight: 600;
     padding: 0.38rem 0.72rem;
-    border-radius: 7px;
+    border-radius: 0;
     cursor: pointer;
     transition: background 0.15s, color 0.15s;
 }
@@ -160,7 +160,7 @@
     gap: 0.4rem;
     background: var(--surface-2);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 0;
     padding: 0.25rem 0.5rem;
 }
 
@@ -191,7 +191,7 @@
     align-items: center;
     gap: 0.4rem;
     padding: 0.48rem 0.9rem;
-    border-radius: 10px;
+    border-radius: 0;
     font-size: 0.82rem;
     font-weight: 600;
     border: 1px solid var(--line);
@@ -220,7 +220,7 @@
 .ca-btn-sm {
     padding: 0.34rem 0.65rem;
     font-size: 0.76rem;
-    border-radius: 8px;
+    border-radius: 0;
 }
 
 .ca-export-wrap {
@@ -233,7 +233,7 @@
     top: calc(100% + 6px);
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 0;
     padding: 0.35rem;
     min-width: 195px;
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
@@ -259,7 +259,7 @@
     color: var(--text);
     font-size: 0.82rem;
     font-weight: 600;
-    border-radius: 8px;
+    border-radius: 0;
     cursor: pointer;
     text-align: left;
 }
@@ -272,7 +272,7 @@
     font-size: 0.7rem;
     font-weight: 700;
     padding: 0.15rem 0.42rem;
-    border-radius: 5px;
+    border-radius: 0;
     background: var(--surface-2);
     color: var(--muted);
 }
@@ -293,7 +293,7 @@
     align-items: center;
     gap: 0.45rem;
     padding: 0.48rem 0.92rem;
-    border-radius: 10px;
+    border-radius: 0;
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
@@ -319,7 +319,7 @@
     font-size: 0.7rem;
     font-weight: 800;
     padding: 0.12rem 0.45rem;
-    border-radius: 999px;
+    border-radius: 0;
     background: var(--surface-2);
     color: var(--text);
 }
@@ -340,7 +340,7 @@
 .ca-kpi-card {
     background: var(--surface-2);
     border: 1px solid var(--line);
-    border-radius: 16px;
+    border-radius: 0;
     padding: 1.1rem 1.15rem;
     display: flex;
     align-items: flex-start;
@@ -356,7 +356,7 @@
 .ca-kpi-icon {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
+    border-radius: 0;
     background: var(--surface);
     border: 1px solid var(--line);
     display: flex;
@@ -408,7 +408,7 @@
     font-size: 0.72rem;
     font-weight: 700;
     padding: 0.14rem 0.48rem;
-    border-radius: 999px;
+    border-radius: 0;
     display: inline-flex;
     align-items: center;
     gap: 0.2rem;
@@ -453,7 +453,7 @@
 .ca-card {
     background: var(--surface-2);
     border: 1px solid var(--line);
-    border-radius: 16px;
+    border-radius: 0;
     padding: 1.2rem 1.3rem;
     margin-bottom: 1.15rem;
 }
@@ -490,7 +490,7 @@
     display: inline-flex;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 0;
     padding: 3px;
     gap: 2px;
 }
@@ -502,7 +502,7 @@
     font-size: 0.75rem;
     font-weight: 600;
     padding: 0.3rem 0.62rem;
-    border-radius: 6px;
+    border-radius: 0;
     cursor: pointer;
 }
 
@@ -577,7 +577,7 @@
     pointer-events: none;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 0;
     padding: 0.4rem 0.65rem;
     font-size: 0.76rem;
     font-weight: 600;
@@ -650,7 +650,7 @@
 
 .ca-rating-track {
     height: 10px;
-    border-radius: 999px;
+    border-radius: 0;
     background: var(--surface);
     border: 1px solid var(--line);
     overflow: hidden;
@@ -658,7 +658,7 @@
 
 .ca-rating-fill {
     height: 100%;
-    border-radius: 999px;
+    border-radius: 0;
     background: linear-gradient(90deg, var(--accent), #f59e0b);
 }
 
@@ -679,7 +679,7 @@
 .ca-sentiment-box {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 0;
     padding: 0.5rem 0.65rem;
     text-align: center;
 }
@@ -711,7 +711,7 @@
     background: var(--surface);
     border: 1px solid var(--line);
     border-left: 4px solid var(--accent);
-    border-radius: 13px;
+    border-radius: 0;
     padding: 0.95rem 1rem;
     display: flex;
     flex-direction: column;
@@ -744,7 +744,7 @@
     text-transform: uppercase;
     letter-spacing: 0.4px;
     padding: 0.18rem 0.55rem;
-    border-radius: 999px;
+    border-radius: 0;
 }
 
 .ca-insight-badge.high {
@@ -833,7 +833,7 @@
 .ca-comic-thumb {
     width: 38px;
     height: 52px;
-    border-radius: 7px;
+    border-radius: 0;
     object-fit: cover;
     border: 1px solid var(--line);
     background: var(--surface);
@@ -855,7 +855,7 @@
 .ca-pill-tag {
     display: inline-block;
     padding: 0.2rem 0.55rem;
-    border-radius: 999px;
+    border-radius: 0;
     font-size: 0.72rem;
     font-weight: 700;
     background: var(--surface);
@@ -868,7 +868,7 @@
     align-items: center;
     gap: 0.3rem;
     padding: 0.2rem 0.55rem;
-    border-radius: 999px;
+    border-radius: 0;
     font-size: 0.72rem;
     font-weight: 700;
 }
@@ -921,13 +921,13 @@
     height: 8px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 999px;
+    border-radius: 0;
     overflow: hidden;
 }
 
 .ca-retention-fill {
     height: 100%;
-    border-radius: 999px;
+    border-radius: 0;
     background: linear-gradient(90deg, #3b82f6, var(--accent));
 }
 
@@ -953,7 +953,7 @@
     min-width: 210px;
     min-height: 36px;
     padding: 0.42rem 0.78rem;
-    border-radius: 10px;
+    border-radius: 0;
     border: 1px solid var(--line);
     background: var(--surface);
     color: var(--text);
@@ -975,7 +975,7 @@
 .ca-feedback-item {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 13px;
+    border-radius: 0;
     padding: 0.9rem 1rem;
     transition: border-color 0.15s;
 }
@@ -1058,7 +1058,7 @@
     justify-content: space-between;
     gap: 1rem;
     padding: 0.9rem 1.1rem;
-    border-radius: 14px;
+    border-radius: 0;
     background: rgba(59, 130, 246, 0.08);
     border: 1px solid rgba(59, 130, 246, 0.28);
     margin-bottom: 1.15rem;
@@ -1102,7 +1102,7 @@
 .ca-sim-field {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 0;
     padding: 0.85rem 0.95rem;
     display: flex;
     flex-direction: column;
@@ -1126,7 +1126,7 @@
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text);
-    border-radius: 8px;
+    border-radius: 0;
     padding: 0.42rem 0.65rem;
     font-size: 0.9rem;
     font-weight: 700;
@@ -1177,14 +1177,14 @@
     align-items: flex-end;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 0;
     overflow: hidden;
     padding: 3px;
 }
 
 .ca-bar-fill {
     width: 100%;
-    border-radius: 7px;
+    border-radius: 0;
     background: linear-gradient(180deg, #22c55e, #16a34a);
     transition: height 0.25s ease;
     min-height: 6px;
@@ -1208,7 +1208,7 @@
     text-align: center;
     padding: 3.2rem 1.5rem;
     border: 1px dashed var(--line);
-    border-radius: 16px;
+    border-radius: 0;
     background: var(--surface-2);
 }
 
@@ -1231,7 +1231,7 @@
     bottom: 24px;
     right: 24px;
     padding: 0.75rem 1.15rem;
-    border-radius: 12px;
+    border-radius: 0;
     font-size: 0.84rem;
     font-weight: 600;
     color: #ffffff;
@@ -1265,7 +1265,7 @@
 
     .ca-container {
         padding: 1.1rem;
-        border-radius: 16px;
+        border-radius: 0;
     }
 
     .ca-kpi-grid {

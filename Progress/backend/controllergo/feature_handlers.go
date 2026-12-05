@@ -18,25 +18,38 @@ func CategoriesHttpHandler(ctrl *KategoriController) http.HandlerFunc {
 		}
 
 		if r.Method == http.MethodGet {
-			list, err := ctrl.GetAllKategori()
+			typeFilter := r.URL.Query().Get("type")
+			activeOnly := strings.EqualFold(r.URL.Query().Get("active_only"), "true") ||
+				r.URL.Query().Get("active_only") == "1"
+			list, err := ctrl.GetAllKategori(typeFilter, activeOnly)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			sendJSON(w, http.StatusOK, map[string]interface{}{"success": true, "data": list})
+			sendJSON(w, http.StatusOK, map[string]interface{}{"success": true, "total": len(list), "data": list})
 		} else if r.Method == http.MethodPost {
 			body, _ := io.ReadAll(r.Body)
 			defer r.Body.Close()
 			var req struct {
-				Name string `json:"name"`
+				Name        string `json:"name"`
+				Type        string `json:"type"`
+				Description string `json:"description"`
+				IsActive    *bool  `json:"is_active"`
 			}
-			_ = json.Unmarshal(body, &req)
-			ok, err := ctrl.CreateKategori(req.Name)
+			if err := json.Unmarshal(body, &req); err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+				return
+			}
+			isActive := true
+			if req.IsActive != nil {
+				isActive = *req.IsActive
+			}
+			ok, err := ctrl.CreateKategori(req.Name, req.Type, req.Description, isActive)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			sendJSON(w, http.StatusCreated, map[string]interface{}{"success": ok, "message": "Kategori berhasil dibuat."})
+			sendJSON(w, http.StatusCreated, map[string]interface{}{"success": ok, "message": "Perubahan berhasil disimpan. Kategori baru ditambahkan."})
 		} else {
 			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 		}
@@ -73,23 +86,39 @@ func CategoriesDetailHttpHandler(ctrl *KategoriController) http.HandlerFunc {
 			body, _ := io.ReadAll(r.Body)
 			defer r.Body.Close()
 			var req struct {
-				Id   int    `json:"id"`
-				Name string `json:"name"`
+				Id          int    `json:"id"`
+				Name        string `json:"name"`
+				Type        string `json:"type"`
+				Description string `json:"description"`
+				IsActive    *bool  `json:"is_active"`
 			}
-			_ = json.Unmarshal(body, &req)
+			if err := json.Unmarshal(body, &req); err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+				return
+			}
 			if req.Id <= 0 {
 				req.Id = id
 			}
-			ok, err := ctrl.UpdateKategori(req.Id, req.Name)
+			ok, err := ctrl.UpdateKategori(req.Id, req.Name, req.Type, req.Description, req.IsActive)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Kategori berhasil diperbarui."})
+			if !ok {
+				sendJSONError(w, http.StatusNotFound, "Kategori tidak ditemukan.")
+				return
+			}
+			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Perubahan berhasil disimpan."})
 		} else if r.Method == http.MethodDelete {
-			ok, err := ctrl.DeleteKategori(id)
+			force := strings.EqualFold(r.URL.Query().Get("force"), "true") ||
+				r.URL.Query().Get("force") == "1"
+			ok, err := ctrl.DeleteKategori(id, force)
 			if err != nil {
-				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				statusCode := http.StatusInternalServerError
+				if strings.Contains(err.Error(), "masih digunakan") {
+					statusCode = http.StatusBadRequest
+				}
+				sendJSONError(w, statusCode, err.Error())
 				return
 			}
 			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Kategori berhasil dihapus."})

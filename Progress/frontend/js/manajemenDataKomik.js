@@ -175,6 +175,7 @@ export function frontManajemenDataKomik() {
     let pendingUploadChapterId = null;
     let editingComicId = null;
     let selectedCover = "";
+    let serverCategories = [];
     let editingChapterId = null;
     let existingPages = [];
     let removedPageIds = [];
@@ -1674,7 +1675,7 @@ export function frontManajemenDataKomik() {
             cover: comicData.cover,
             createdAt: comicData.createdAt,
             updatedAt: comicData.updatedAt,
-            category_ids: []
+            category_ids: resolveCategoryIds(comicData.genre)
         };
 
         saveComicBtn.disabled = true;
@@ -1797,7 +1798,13 @@ export function frontManajemenDataKomik() {
             allComics = apiRes.data.map(apiComic => {
                 const id = Number(apiComic.id_komik ?? apiComic.id);
                 const cached = metaCache[String(id)] || {};
-                const apiGenres = parseStoredList(apiComic.categories);
+                const formatNames = new Set(
+                    serverCategories
+                        .filter(c => c.type === "format")
+                        .map(c => String(c.name || "").trim().toLowerCase())
+                );
+                const apiGenres = parseStoredList(apiComic.categories)
+                    .filter(item => !formatNames.has(String(item || "").trim().toLowerCase()));
 
                 return {
                     id,
@@ -1840,5 +1847,59 @@ export function frontManajemenDataKomik() {
         }
     }
 
+    function resolveCategoryIds(genreList) {
+        if (!Array.isArray(serverCategories) || serverCategories.length === 0) return [];
+        const targets = (Array.isArray(genreList) ? genreList : [])
+            .map(g => String(g || "").trim().toLowerCase())
+            .filter(Boolean);
+
+        const ids = new Set();
+        serverCategories.forEach(cat => {
+            if (cat.type !== "format" && targets.includes(String(cat.name || "").trim().toLowerCase())) {
+                ids.add(Number(cat.id));
+            }
+        });
+        return Array.from(ids).filter(id => Number.isFinite(id) && id > 0);
+    }
+
+    async function loadDynamicCategories() {
+        try {
+            const res = await fetch(`${apiBase}/api/categories?active_only=true`);
+            if (!res.ok) return;
+            const json = await res.json();
+            if (!json.success || !Array.isArray(json.data) || json.data.length === 0) return;
+
+            serverCategories = json.data;
+            const formats = serverCategories.filter(c => c.type === "format" && c.name);
+            const genres = serverCategories.filter(c => c.type !== "format" && c.name);
+
+            const categoryDataList = document.getElementById("comic-category-list");
+            if (categoryDataList && formats.length > 0) {
+                categoryDataList.innerHTML = formats
+                    .map(f => `<option value="${escapeHTML(f.name)}">${escapeHTML(f.description || "")}</option>`)
+                    .join("");
+            }
+
+            if (categoryFilter && formats.length > 0) {
+                const prev = categoryFilter.value || "all";
+                categoryFilter.innerHTML = `
+                    <option value="all">Semua Format</option>
+                    ${formats.map(f => `<option value="${escapeHTML(f.name)}">${escapeHTML(f.name)}</option>`).join("")}
+                `;
+                categoryFilter.value = Array.from(categoryFilter.options).some(o => o.value === prev) ? prev : "all";
+            }
+
+            const genreSuggestWrap = document.getElementById("genre-suggestions");
+            if (genreSuggestWrap && genres.length > 0) {
+                genreSuggestWrap.innerHTML = genres
+                    .map(g => `<button type="button" class="mk-genre-suggest-btn" data-genre="${escapeHTML(g.name)}" ${g.description ? `title="${escapeHTML(g.description)}"` : ""}>+ ${escapeHTML(g.name)}</button>`)
+                    .join("");
+            }
+        } catch {
+            // Keep default static options if backend is unreachable
+        }
+    }
+
+    loadDynamicCategories();
     loadComics();
 }

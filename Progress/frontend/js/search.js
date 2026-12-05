@@ -3,8 +3,8 @@ import { comicCard } from "./comicsCard.js";
 export function setupSearch(allComics) {
     const searchInput = document.getElementById("comic-search");
     const results = document.getElementById("search-results");
-    const categoryButtons = document.querySelectorAll(".category-chip");
-    const genreButtons = document.querySelectorAll(".genre-chip");
+    const categoryList = document.getElementById("category-list");
+    const genreList = document.getElementById("genre-list");
 
     if (!searchInput || !results) return;
 
@@ -83,11 +83,14 @@ export function setupSearch(allComics) {
 
     searchInput.addEventListener("input", filterComics);
 
-    categoryButtons.forEach(button => {
-        button.addEventListener("click", () => {
-            selectedCategory = button.dataset.category;
+    if (categoryList) {
+        categoryList.addEventListener("click", event => {
+            const button = event.target.closest(".category-chip");
+            if (!button) return;
 
-            categoryButtons.forEach(item => {
+            selectedCategory = button.dataset.category || "All";
+
+            categoryList.querySelectorAll(".category-chip").forEach(item => {
                 item.classList.toggle("active", item === button);
             });
 
@@ -100,13 +103,16 @@ export function setupSearch(allComics) {
                 });
             }
         });
-    });
+    }
 
-    genreButtons.forEach(button => {
-        button.addEventListener("click", () => {
-            selectedGenre = button.dataset.genre;
+    if (genreList) {
+        genreList.addEventListener("click", event => {
+            const button = event.target.closest(".genre-chip");
+            if (!button) return;
 
-            genreButtons.forEach(item => {
+            selectedGenre = button.dataset.genre || "All";
+
+            genreList.querySelectorAll(".genre-chip").forEach(item => {
                 item.classList.toggle("active", item === button);
             });
 
@@ -119,5 +125,5 @@ export function setupSearch(allComics) {
                 });
             }
         });
-    });
+    }
 }

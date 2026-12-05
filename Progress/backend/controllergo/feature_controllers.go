@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,18 +34,227 @@ func normalizeJSONField(value string) interface{} {
 
 type KategoriController struct{}
 
+var kategoriSchemaMu sync.Mutex
+
 func NewKategoriController() *KategoriController {
 	return &KategoriController{}
 }
 
-func (c *KategoriController) GetAllKategori() ([]KategoriModel, error) {
+func normalizeCategoryType(raw string) (string, error) {
+	t := strings.ToLower(strings.TrimSpace(raw))
+	if t == "" {
+		return "genre", nil
+	}
+	if t == "format" || t == "genre" {
+		return t, nil
+	}
+	return "", errors.New("Tipe kategori harus 'format' atau 'genre'.")
+}
+
+func ensureKategoriSchema(conn *sql.DB) error {
+	kategoriSchemaMu.Lock()
+	defer kategoriSchemaMu.Unlock()
+
+	checkCol := func(col string) (bool, error) {
+		var cnt int
+		err := conn.QueryRow(
+			`SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+			 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'kategori' AND COLUMN_NAME = ?`,
+			col,
+		).Scan(&cnt)
+		return cnt > 0, err
+	}
+
+	hasTipe, err := checkCol("tipe")
+	if err != nil {
+		return err
+	}
+	justMigrated := false
+	if !hasTipe {
+		if _, err := conn.Exec(`ALTER TABLE kategori ADD COLUMN tipe ENUM('format','genre') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'genre' AFTER nama_kategori`); err != nil {
+			return err
+		}
+		justMigrated = true
+	}
+
+	hasDesc, err := checkCol("deskripsi")
+	if err != nil {
+		return err
+	}
+	if !hasDesc {
+		if _, err := conn.Exec(`ALTER TABLE kategori ADD COLUMN deskripsi VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL AFTER tipe`); err != nil {
+			return err
+		}
+	}
+
+	hasActive, err := checkCol("is_active")
+	if err != nil {
+		return err
+	}
+	if !hasActive {
+		if _, err := conn.Exec(`ALTER TABLE kategori ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER deskripsi`); err != nil {
+			return err
+		}
+	}
+
+	// Seed default comic formats (Manhwa, Manhua, Manga, Komik, Comic) on first setup
+	var formatCount int
+	if err := conn.QueryRow("SELECT COUNT(*) FROM kategori WHERE tipe = 'format'").Scan(&formatCount); err == nil && formatCount == 0 {
+		defaultFormats := []struct {
+			name string
+			desc string
+		}{
+			{"Komik", "Komik karya kreator lokal Indonesia dengan beragam gaya visual."},
+			{"Manga", "Komik asal Jepang dengan gaya panel khas dan alur baca tradisional."},
+			{"Manhwa", "Komik asal Korea Selatan, umumnya full color dan format scroll vertikal."},
+			{"Manhua", "Komik asal Tiongkok dengan ilustrasi penuh warna dan tema khas."},
+			{"Comic", "Komik bergaya barat atau adaptasi lintas media."},
+		}
+		for _, f := range defaultFormats {
+			var existingID int
+			err := conn.QueryRow("SELECT id_kategori FROM kategori WHERE LOWER(nama_kategori) = LOWER(?) LIMIT 1", f.name).Scan(&existingID)
+			if errors.Is(err, sql.ErrNoRows) {
+				_, _ = conn.Exec("INSERT INTO kategori (nama_kategori, tipe, deskripsi, is_active) VALUES (?, 'format', ?, 1)", f.name, f.desc)
+			} else if err == nil {
+				_, _ = conn.Exec("UPDATE kategori SET tipe = 'format', deskripsi = COALESCE(NULLIF(deskripsi, ''), ?) WHERE id_kategori = ?", f.desc, existingID)
+			}
+		}
+	}
+
+	if justMigrated {
+		defaultGenres := []struct {
+			name string
+			desc string
+		}{
+			{"Action", "Cerita penuh pertarungan, aksi cepat, dan konflik intens."},
+			{"Adventure", "Perjalanan tokoh menjelajahi dunia dan tantangan baru."},
+			{"Fantasy", "Dunia imajinatif dengan sihir, makhluk mitos, atau kekuatan supranatural."},
+			{"Romance", "Kisah percintaan dan hubungan emosional antar tokoh."},
+			{"Comedy", "Cerita ringan yang mengutamakan humor dan situasi lucu."},
+			{"Sci-Fi", "Konsep futuristik, teknologi canggih, atau eksplorasi luar angkasa."},
+			{"Slice of Life", "Potongan kehidupan sehari-hari yang dekat dengan realitas."},
+			{"Historical", "Berlatar sejarah, kerajaan, atau era masa lampau."},
+			{"Horror", "Nuansa mencekam, teror psikologis, atau elemen supranatural gelap."},
+			{"Mystery", "Teka-teki, investigasi, dan rahasia yang harus dipecahkan."},
+			{"Supernatural", "Fenomena gaib, kekuatan mistis, atau dunia di luar nalar."},
+			{"Thriller", "Ketegangan tinggi, intrik, dan alur penuh kejutan."},
+			{"Shoujo", "Kisah berfokus pada romansa, emosi, dan relasi karakter."},
+			{"Shounen", "Cerita penuh semangat, persahabatan, dan perkembangan kekuatan."},
+		}
+		for _, g := range defaultGenres {
+			var existingID int
+			err := conn.QueryRow("SELECT id_kategori FROM kategori WHERE LOWER(nama_kategori) = LOWER(?) LIMIT 1", g.name).Scan(&existingID)
+			if errors.Is(err, sql.ErrNoRows) {
+				_, _ = conn.Exec("INSERT INTO kategori (nama_kategori, tipe, deskripsi, is_active) VALUES (?, 'genre', ?, 1)", g.name, g.desc)
+			}
+		}
+	}
+
+	return nil
+}
+
+func computeCategoryComicCounts(conn *sql.DB, items []KategoriModel) {
+	if len(items) == 0 {
+		return
+	}
+
+	// Track distinct comic IDs per category ID to avoid double-counting.
+	usage := make(map[int]map[int]struct{}, len(items))
+	byFormatName := make(map[string][]int)
+	byAnyName := make(map[string][]int)
+	for _, it := range items {
+		usage[it.IdKategori] = make(map[int]struct{})
+		key := strings.ToLower(strings.TrimSpace(it.NamaKategori))
+		byAnyName[key] = append(byAnyName[key], it.IdKategori)
+		if it.Tipe == "format" {
+			byFormatName[key] = append(byFormatName[key], it.IdKategori)
+		}
+	}
+
+	// 1. Relations from komik_kategori junction table
+	kkRows, err := conn.Query("SELECT id_kategori, id_komik FROM komik_kategori")
+	if err == nil {
+		defer kkRows.Close()
+		for kkRows.Next() {
+			var katID, komikID int
+			if scanErr := kkRows.Scan(&katID, &komikID); scanErr == nil {
+				if set, ok := usage[katID]; ok {
+					set[komikID] = struct{}{}
+				}
+			}
+		}
+	}
+
+	// 2. Direct category & JSON genre columns on komik table
+	kRows, err := conn.Query("SELECT id, COALESCE(category, ''), COALESCE(CAST(genre AS CHAR), '') FROM komik")
+	if err == nil {
+		defer kRows.Close()
+		for kRows.Next() {
+			var komikID int
+			var catRaw, genreRaw string
+			if scanErr := kRows.Scan(&komikID, &catRaw, &genreRaw); scanErr != nil {
+				continue
+			}
+
+			catKey := strings.ToLower(strings.TrimSpace(catRaw))
+			if catKey != "" {
+				ids := byFormatName[catKey]
+				if len(ids) == 0 {
+					ids = byAnyName[catKey]
+				}
+				for _, id := range ids {
+					usage[id][komikID] = struct{}{}
+				}
+			}
+
+			genreTrim := strings.TrimSpace(genreRaw)
+			if genreTrim != "" {
+				var genres []string
+				if err := json.Unmarshal([]byte(genreTrim), &genres); err != nil {
+					for _, part := range strings.Split(genreTrim, ",") {
+						if p := strings.TrimSpace(part); p != "" {
+							genres = append(genres, p)
+						}
+					}
+				}
+				for _, g := range genres {
+					gKey := strings.ToLower(strings.TrimSpace(g))
+					for _, id := range byAnyName[gKey] {
+						usage[id][komikID] = struct{}{}
+					}
+				}
+			}
+		}
+	}
+
+	for i := range items {
+		items[i].ComicCount = len(usage[items[i].IdKategori])
+	}
+}
+
+func (c *KategoriController) GetAllKategori(tipeFilter string, activeOnly bool) ([]KategoriModel, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KategoriController", "GetAllKategori", "ERROR", "Koneksi database gagal: %v", err)
 		return nil, err
 	}
+	if err := ensureKategoriSchema(conn); err != nil {
+		LogStatus("KategoriController", "GetAllKategori", "ERROR", "Gagal memverifikasi skema kategori: %v", err)
+		return nil, err
+	}
 
-	rows, err := conn.Query("SELECT id_kategori, nama_kategori FROM kategori ORDER BY id_kategori ASC")
+	query := "SELECT id_kategori, nama_kategori, tipe, COALESCE(deskripsi, ''), is_active FROM kategori WHERE 1=1"
+	var params []interface{}
+	if tf := strings.ToLower(strings.TrimSpace(tipeFilter)); tf == "format" || tf == "genre" {
+		query += " AND tipe = ?"
+		params = append(params, tf)
+	}
+	if activeOnly {
+		query += " AND is_active = 1"
+	}
+	query += " ORDER BY CASE WHEN tipe = 'format' THEN 0 ELSE 1 END, nama_kategori ASC"
+
+	rows, err := conn.Query(query, params...)
 	if err != nil {
 		LogStatus("KategoriController", "GetAllKategori", "ERROR", "Gagal query kategori: %v", err)
 		return nil, err
@@ -53,12 +264,16 @@ func (c *KategoriController) GetAllKategori() ([]KategoriModel, error) {
 	list := make([]KategoriModel, 0)
 	for rows.Next() {
 		var k KategoriModel
-		if err := rows.Scan(&k.IdKategori, &k.NamaKategori); err != nil {
+		var isActiveInt int
+		if err := rows.Scan(&k.IdKategori, &k.NamaKategori, &k.Tipe, &k.Deskripsi, &isActiveInt); err != nil {
 			LogStatus("KategoriController", "GetAllKategori", "ERROR", "Gagal scan kategori: %v", err)
 			return nil, err
 		}
+		k.IsActive = isActiveInt == 1
 		list = append(list, k)
 	}
+
+	computeCategoryComicCounts(conn, list)
 	LogStatus("KategoriController", "GetAllKategori", "SUCCESS", "Berhasil mengambil %d kategori", len(list))
 	return list, nil
 }
@@ -69,9 +284,17 @@ func (c *KategoriController) GetKategoriById(id int) (*KategoriModel, error) {
 		LogStatus("KategoriController", "GetKategoriById", "ERROR", "Koneksi database gagal: %v", err)
 		return nil, err
 	}
+	if err := ensureKategoriSchema(conn); err != nil {
+		LogStatus("KategoriController", "GetKategoriById", "ERROR", "Gagal memverifikasi skema kategori: %v", err)
+		return nil, err
+	}
 
 	var k KategoriModel
-	err = conn.QueryRow("SELECT id_kategori, nama_kategori FROM kategori WHERE id_kategori = ?", id).Scan(&k.IdKategori, &k.NamaKategori)
+	var isActiveInt int
+	err = conn.QueryRow(
+		"SELECT id_kategori, nama_kategori, tipe, COALESCE(deskripsi, ''), is_active FROM kategori WHERE id_kategori = ?",
+		id,
+	).Scan(&k.IdKategori, &k.NamaKategori, &k.Tipe, &k.Deskripsi, &isActiveInt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			LogStatus("KategoriController", "GetKategoriById", "NOT_FOUND", "Kategori ID %d tidak ditemukan", id)
@@ -80,15 +303,27 @@ func (c *KategoriController) GetKategoriById(id int) (*KategoriModel, error) {
 		LogStatus("KategoriController", "GetKategoriById", "ERROR", "Gagal query kategori ID %d: %v", id, err)
 		return nil, err
 	}
+	k.IsActive = isActiveInt == 1
+	single := []KategoriModel{k}
+	computeCategoryComicCounts(conn, single)
+	k = single[0]
 	LogStatus("KategoriController", "GetKategoriById", "SUCCESS", "Berhasil mengambil kategori ID %d ('%s')", id, k.NamaKategori)
 	return &k, nil
 }
 
-func (c *KategoriController) CreateKategori(nama string) (bool, error) {
+func (c *KategoriController) CreateKategori(nama, tipe, deskripsi string, isActive bool) (bool, error) {
 	nama = strings.TrimSpace(nama)
+	deskripsi = strings.TrimSpace(deskripsi)
 	if nama == "" {
 		LogStatus("KategoriController", "CreateKategori", "FAILED", "Nama kategori tidak boleh kosong")
 		return false, errors.New("Nama kategori tidak boleh kosong.")
+	}
+	if len([]rune(nama)) > 80 {
+		return false, errors.New("Nama kategori maksimal 80 karakter.")
+	}
+	normType, err := normalizeCategoryType(tipe)
+	if err != nil {
+		return false, err
 	}
 
 	conn, err := GetConnection()
@@ -96,31 +331,49 @@ func (c *KategoriController) CreateKategori(nama string) (bool, error) {
 		LogStatus("KategoriController", "CreateKategori", "ERROR", "Koneksi database gagal: %v", err)
 		return false, err
 	}
+	if err := ensureKategoriSchema(conn); err != nil {
+		LogStatus("KategoriController", "CreateKategori", "ERROR", "Gagal memverifikasi skema kategori: %v", err)
+		return false, err
+	}
 
 	var existingId int
 	err = conn.QueryRow("SELECT id_kategori FROM kategori WHERE LOWER(nama_kategori) = LOWER(?)", nama).Scan(&existingId)
 	if err == nil {
 		LogStatus("KategoriController", "CreateKategori", "FAILED", "Kategori '%s' sudah ada", nama)
-		return false, errors.New("Nama kategori sudah ada.")
+		return false, errors.New("Kategori sudah ada.")
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		LogStatus("KategoriController", "CreateKategori", "ERROR", "Gagal cek kategori '%s': %v", nama, err)
 		return false, err
 	}
 
-	_, err = conn.Exec("INSERT INTO kategori (nama_kategori) VALUES (?)", nama)
+	activeVal := 0
+	if isActive {
+		activeVal = 1
+	}
+	_, err = conn.Exec(
+		"INSERT INTO kategori (nama_kategori, tipe, deskripsi, is_active) VALUES (?, ?, ?, ?)",
+		nama, normType, deskripsi, activeVal,
+	)
 	if err != nil {
 		LogStatus("KategoriController", "CreateKategori", "ERROR", "Gagal insert kategori '%s': %v", nama, err)
 		return false, err
 	}
-	LogStatus("KategoriController", "CreateKategori", "SUCCESS", "Kategori '%s' berhasil dibuat", nama)
+	LogStatus("KategoriController", "CreateKategori", "SUCCESS", "Kategori '%s' (%s) berhasil dibuat", nama, normType)
 	return true, nil
 }
 
-func (c *KategoriController) UpdateKategori(id int, nama string) (bool, error) {
+func (c *KategoriController) UpdateKategori(id int, nama, tipe, deskripsi string, isActive *bool) (bool, error) {
 	nama = strings.TrimSpace(nama)
+	deskripsi = strings.TrimSpace(deskripsi)
+	if id <= 0 {
+		return false, errors.New("ID kategori tidak valid.")
+	}
 	if nama == "" {
 		LogStatus("KategoriController", "UpdateKategori", "FAILED", "Nama kategori tidak boleh kosong")
 		return false, errors.New("Nama kategori tidak boleh kosong.")
+	}
+	if len([]rune(nama)) > 80 {
+		return false, errors.New("Nama kategori maksimal 80 karakter.")
 	}
 
 	conn, err := GetConnection()
@@ -128,27 +381,95 @@ func (c *KategoriController) UpdateKategori(id int, nama string) (bool, error) {
 		LogStatus("KategoriController", "UpdateKategori", "ERROR", "Koneksi database gagal: %v", err)
 		return false, err
 	}
+	if err := ensureKategoriSchema(conn); err != nil {
+		LogStatus("KategoriController", "UpdateKategori", "ERROR", "Gagal memverifikasi skema kategori: %v", err)
+		return false, err
+	}
 
-	res, err := conn.Exec("UPDATE kategori SET nama_kategori = ? WHERE id_kategori = ?", nama, id)
+	var oldName, oldType, oldDesc string
+	var oldActive int
+	err = conn.QueryRow(
+		"SELECT nama_kategori, tipe, COALESCE(deskripsi, ''), is_active FROM kategori WHERE id_kategori = ?",
+		id,
+	).Scan(&oldName, &oldType, &oldDesc, &oldActive)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			LogStatus("KategoriController", "UpdateKategori", "NOT_FOUND", "Kategori ID %d tidak ditemukan untuk diperbarui", id)
+			return false, nil
+		}
+		return false, err
+	}
+
+	var dupId int
+	err = conn.QueryRow(
+		"SELECT id_kategori FROM kategori WHERE LOWER(nama_kategori) = LOWER(?) AND id_kategori <> ? LIMIT 1",
+		nama, id,
+	).Scan(&dupId)
+	if err == nil {
+		LogStatus("KategoriController", "UpdateKategori", "FAILED", "Kategori '%s' sudah ada", nama)
+		return false, errors.New("Kategori sudah ada.")
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+
+	targetType := oldType
+	if strings.TrimSpace(tipe) != "" {
+		normType, typeErr := normalizeCategoryType(tipe)
+		if typeErr != nil {
+			return false, typeErr
+		}
+		targetType = normType
+	}
+	targetActive := oldActive
+	if isActive != nil {
+		if *isActive {
+			targetActive = 1
+		} else {
+			targetActive = 0
+		}
+	}
+
+	_, err = conn.Exec(
+		"UPDATE kategori SET nama_kategori = ?, tipe = ?, deskripsi = ?, is_active = ? WHERE id_kategori = ?",
+		nama, targetType, deskripsi, targetActive, id,
+	)
 	if err != nil {
 		LogStatus("KategoriController", "UpdateKategori", "ERROR", "Gagal update kategori ID %d: %v", id, err)
 		return false, err
 	}
-	ra, _ := res.RowsAffected()
-	if ra > 0 {
-		LogStatus("KategoriController", "UpdateKategori", "SUCCESS", "Kategori ID %d berhasil diubah menjadi '%s'", id, nama)
-		return true, nil
+
+	if (oldType == "format" || targetType == "format") && !strings.EqualFold(oldName, nama) {
+		_, _ = conn.Exec("UPDATE komik SET category = ? WHERE LOWER(category) = LOWER(?)", nama, oldName)
 	}
-	LogStatus("KategoriController", "UpdateKategori", "NOT_FOUND", "Kategori ID %d tidak ditemukan untuk diperbarui", id)
-	return false, nil
+
+	LogStatus("KategoriController", "UpdateKategori", "SUCCESS", "Kategori ID %d berhasil diubah menjadi '%s' (%s)", id, nama, targetType)
+	return true, nil
 }
 
-func (c *KategoriController) DeleteKategori(id int) (bool, error) {
+func (c *KategoriController) DeleteKategori(id int, force bool) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KategoriController", "DeleteKategori", "ERROR", "Koneksi database gagal: %v", err)
 		return false, err
 	}
+	if err := ensureKategoriSchema(conn); err != nil {
+		LogStatus("KategoriController", "DeleteKategori", "ERROR", "Gagal memverifikasi skema kategori: %v", err)
+		return false, err
+	}
+
+	kat, err := c.GetKategoriById(id)
+	if err != nil {
+		return false, err
+	}
+	if kat == nil {
+		LogStatus("KategoriController", "DeleteKategori", "NOT_FOUND", "Kategori ID %d tidak ditemukan untuk dihapus", id)
+		return false, nil
+	}
+
+	if kat.ComicCount > 0 && !force {
+		return false, fmt.Errorf("Kategori '%s' masih digunakan oleh %d komik. Nonaktifkan atau pindahkan komik terlebih dahulu.", kat.NamaKategori, kat.ComicCount)
+	}
+
 	res, err := conn.Exec("DELETE FROM kategori WHERE id_kategori = ?", id)
 	if err != nil {
 		LogStatus("KategoriController", "DeleteKategori", "ERROR", "Gagal menghapus kategori ID %d: %v", id, err)
