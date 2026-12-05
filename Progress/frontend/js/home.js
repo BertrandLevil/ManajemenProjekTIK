@@ -1,52 +1,54 @@
-import { header } from "./header.js";
+import { header, setupSidebar } from "./header.js";
 import { comics as defaultComics, popularComics } from "./data.js";
-import { getAllComics } from "./comicData.js";
+import { getAllComics, syncComicsFromServer } from "./comicData.js";
 import { comicSection } from "./comicsCard.js";
 import { heroSlide, setupCarousel } from "./carousel.js";
 import { setupSearch } from "./search.js";
+import { updateThemeButton } from "./theme.js";
 
 export function frontHome() {
     const app = document.getElementById("app");
 
     if (!app) return;
 
-    const allComics = getAllComics();
+    function renderHome() {
+        const allComics = getAllComics();
 
-    const Heropopular = popularComics
-        .map(id => allComics.find(comic => comic.id === id))
-        .filter(Boolean);
+        const Heropopular = popularComics
+            .map(id => allComics.find(comic => comic.id === id))
+            .filter(Boolean);
 
-    const trending = allComics.filter(
-        comic => comic.isTrending === true
-    );
+        const trending = allComics.filter(
+            comic => comic.isTrending === true
+        );
 
-    const popular = [...allComics]
-        .filter(comic => comic.isPopular === true)
-        .sort((a, b) => Number(b.rating) - Number(a.rating))
-        .slice(0, 4);
+        const popular = [...allComics]
+            .filter(comic => comic.isPopular === true)
+            .sort((a, b) => Number(b.rating) - Number(a.rating))
+            .slice(0, 4);
 
-    const latest = [...allComics]
-        .sort((a, b) => Number(b.chapter) - Number(a.chapter))
-        .slice(0, 4);
+        const latest = [...allComics]
+            .sort((a, b) => Number(b.chapter) - Number(a.chapter))
+            .slice(0, 4);
 
-    const email = localStorage.getItem("comicid_logged_in_email");
-    const role = localStorage.getItem("comicid_logged_in_role");
+        const email = localStorage.getItem("comicid_logged_in_email");
+        const role = localStorage.getItem("comicid_logged_in_role");
 
-    const creatorId = Number(localStorage.getItem("comicid_user_id"));
+        const creatorId = Number(localStorage.getItem("comicid_user_id"));
 
-    const isCreatorLoggedIn =
-        localStorage.getItem("comicid_logged_in") === "true" &&
-        role === "Kreator" &&
-        email;
+        const isCreatorLoggedIn =
+            localStorage.getItem("comicid_logged_in") === "true" &&
+            role === "Kreator" &&
+            email;
 
-    const creatorComics = isCreatorLoggedIn
-        ? allComics.filter(comic =>
-            !defaultComics.some(
-                defaultComic => Number(defaultComic.id) === Number(comic.id)
-            ) &&
-            Number(comic.creatorId) === creatorId
-        )
-        : [];
+        const creatorComics = isCreatorLoggedIn
+            ? allComics.filter(comic =>
+                !defaultComics.some(
+                    defaultComic => Number(defaultComic.id) === Number(comic.id)
+                ) &&
+                Number(comic.creatorId) === creatorId
+            )
+            : [];
 
     app.innerHTML = `
         ${header()}
@@ -241,10 +243,20 @@ export function frontHome() {
         </footer>
     `;
 
-    setupCarousel();
-    setupSearch(allComics);
+        setupCarousel();
+        setupSearch(allComics);
 
-    syncCategoriesFromServer();
+        syncCategoriesFromServer();
+    }
+
+    renderHome();
+    syncComicsFromServer().then(changed => {
+        if (changed) {
+            renderHome();
+            setupSidebar();
+            updateThemeButton();
+        }
+    });
 }
 
 function escapeChipHTML(value) {

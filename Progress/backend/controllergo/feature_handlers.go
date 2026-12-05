@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -242,8 +243,10 @@ func ComicsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			}
 			kategori := r.URL.Query().Get("category")
 			sortBy := r.URL.Query().Get("sort")
+			verificationStatus := r.URL.Query().Get("verification_status")
+			creatorId, _ := strconv.Atoi(r.URL.Query().Get("creator_id"))
 
-			list, err := ctrl.GetAllKomik(search, kategori, sortBy)
+			list, err := ctrl.GetAllKomikFiltered(search, kategori, sortBy, verificationStatus, creatorId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -326,6 +329,7 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 				Status      string `json:"status"`
 				Cover       string `json:"cover"`
 				CategoryIds []int  `json:"category_ids"`
+				Resubmit    bool   `json:"resubmit"`
 			}
 			_ = json.Unmarshal(body, &req)
 			if req.Id <= 0 {
@@ -335,7 +339,7 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if creatorId <= 0 {
 				creatorId = req.IdKreator
 			}
-			ok, err := ctrl.UpdateKomik(req.Id, creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds)
+			ok, err := ctrl.UpdateKomikWithResubmit(req.Id, creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.Resubmit)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -370,17 +374,63 @@ func ComicsVerifyHttpHandler(ctrl *KomikController) http.HandlerFunc {
 		body, _ := io.ReadAll(r.Body)
 		defer r.Body.Close()
 		var req struct {
-			ComicId int `json:"comic_id"`
-			AdminId int `json:"admin_id"`
+			ComicId            int    `json:"comic_id"`
+			AdminId            int    `json:"admin_id"`
+			VerificationStatus string `json:"verification_status"`
+			Status             string `json:"status"`
+			Decision           string `json:"decision"`
+			VerificationNote   string `json:"verification_note"`
+			Note               string `json:"note"`
+			Reason             string `json:"reason"`
 		}
 		_ = json.Unmarshal(body, &req)
 
-		ok, err := ctrl.VerifyKomik(req.ComicId, req.AdminId)
+		decision := req.VerificationStatus
+		if decision == "" {
+			decision = req.Status
+		}
+		if decision == "" {
+			decision = req.Decision
+		}
+		if decision == "" {
+			decision = "Approved"
+		}
+
+		note := req.VerificationNote
+		if note == "" {
+			note = req.Note
+		}
+		if note == "" {
+			note = req.Reason
+		}
+
+		ok, err := ctrl.VerifyKomikWithDecision(req.ComicId, req.AdminId, decision, note)
 		if err != nil {
-			sendJSONError(w, http.StatusForbidden, err.Error())
+			status := http.StatusInternalServerError
+			if errors.Is(err, ErrVerifyUnauthorized) {
+				status = http.StatusForbidden
+			} else if errors.Is(err, ErrVerifyNotFound) {
+				status = http.StatusNotFound
+			} else if errors.Is(err, ErrVerifyBadInput) {
+				status = http.StatusBadRequest
+			}
+			sendJSONError(w, status, err.Error())
 			return
 		}
-		sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Komik berhasil diverifikasi oleh Admin."})
+
+		normalized, _ := normalizeVerificationDecision(decision)
+		msg := "Komik berhasil disetujui dan layak tayang."
+		if normalized == "Rejected" {
+			msg = "Komik ditolak dan dikembalikan ke kreator untuk revisi."
+		} else if normalized == "Pending" {
+			msg = "Status verifikasi komik dikembalikan ke Menunggu."
+		}
+		sendJSON(w, http.StatusOK, map[string]interface{}{
+			"success":             ok,
+			"message":             msg,
+			"verification_status": normalized,
+			"verification_note":   strings.TrimSpace(note),
+		})
 	}
 }
 
@@ -610,6 +660,22 @@ func HistoryHttpHandler(ctrl *BookmarkHistoriController) http.HandlerFunc {
 	}
 }
 
+func mapPaymentErrorStatus(err error) int {
+	if errors.Is(err, ErrPaymentUnauthorized) {
+		return http.StatusForbidden
+	}
+	if errors.Is(err, ErrPaymentNotFound) {
+		return http.StatusNotFound
+	}
+	if errors.Is(err, ErrPaymentConflict) {
+		return http.StatusConflict
+	}
+	if errors.Is(err, ErrPaymentBadInput) {
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
+}
+
 func PaymentCheckoutHttpHandler(ctrl *ProsesPembayaranController) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		setCORSHeaders(w)
@@ -623,42 +689,41 @@ func PaymentCheckoutHttpHandler(ctrl *ProsesPembayaranController) http.HandlerFu
 			return
 		}
 
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
 		defer r.Body.Close()
-		var req struct {
-			UserId        int     `json:"user_id"`
-			Email         string  `json:"email"`
-			PaymentMethod string  `json:"payment_method"`
-			Amount        float64 `json:"amount"`
-			AutoConfirm   bool    `json:"auto_confirm"`
-		}
-		_ = json.Unmarshal(body, &req)
-		if req.Amount <= 0 {
-			req.Amount = 30000.0
-		}
-
-		userId := req.UserId
-		if userId <= 0 && req.Email != "" {
-			if id, err := ctrl.GetUserIdByEmail(req.Email); err == nil && id > 0 {
-				userId = id
-			}
-		}
-
-		txId, err := ctrl.Checkout(userId, req.PaymentMethod, req.Amount)
 		if err != nil {
-			sendJSONError(w, http.StatusBadRequest, err.Error())
+			sendJSONError(w, http.StatusBadRequest, "Gagal membaca body permintaan.")
+			return
+		}
+		var req struct {
+			UserId        int    `json:"user_id"`
+			PaymentMethod string `json:"payment_method"`
+		}
+		if err := json.Unmarshal(body, &req); err != nil {
+			sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
 			return
 		}
 
-		if req.AutoConfirm {
-			_, _ = ctrl.ProcessPayment(txId, "Berhasil")
+		method, validMethod := normalizePaymentMethod(req.PaymentMethod)
+		if !validMethod {
+			sendJSONError(w, http.StatusBadRequest, "Metode pembayaran tidak didukung.")
+			return
+		}
+
+		txId, err := ctrl.Checkout(req.UserId, method)
+		if err != nil {
+			status := mapPaymentErrorStatus(err)
+			sendJSONError(w, status, err.Error())
+			return
 		}
 
 		sendJSON(w, http.StatusCreated, map[string]interface{}{
 			"success":        true,
-			"message":        "Checkout berhasil dibuat.",
+			"message":        "Tagihan demo berhasil dibuat dan menunggu verifikasi Admin.",
 			"transaction_id": txId,
-			"amount":         req.Amount,
+			"status":         "Menunggu",
+			"amount":         premiumSubscriptionPrice,
+			"method":         method,
 		})
 	}
 }
@@ -676,26 +741,7 @@ func PaymentProcessHttpHandler(ctrl *ProsesPembayaranController) http.HandlerFun
 			return
 		}
 
-		body, _ := io.ReadAll(r.Body)
-		defer r.Body.Close()
-		var req struct {
-			TransactionId int    `json:"transaction_id"`
-			Status        string `json:"status"`
-		}
-		_ = json.Unmarshal(body, &req)
-		if req.Status == "" {
-			req.Status = "Berhasil"
-		}
-
-		ok, err := ctrl.ProcessPayment(req.TransactionId, req.Status)
-		if err != nil {
-			sendJSONError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		sendJSON(w, http.StatusOK, map[string]interface{}{
-			"success": ok,
-			"message": "Status pembayaran berhasil diproses.",
-		})
+		sendJSONError(w, http.StatusNotImplemented, "Konfirmasi payment gateway belum tersedia. Dalam mode demo, transaksi hanya dapat diputuskan melalui panel Admin.")
 	}
 }
 
@@ -707,19 +753,39 @@ func UserTransactionsHttpHandler(ctrl *ProsesPembayaranController) http.HandlerF
 			return
 		}
 
-		userIdStr := r.URL.Query().Get("user_id")
-		userId, _ := strconv.Atoi(userIdStr)
-		if userId <= 0 {
-			sendJSONError(w, http.StatusBadRequest, "user_id wajib disertakan.")
+		if r.Method == http.MethodGet {
+			userIdStr := r.URL.Query().Get("user_id")
+			userId, _ := strconv.Atoi(userIdStr)
+			if userId <= 0 {
+				sendJSONError(w, http.StatusBadRequest, "user_id wajib disertakan.")
+				return
+			}
+
+			list, err := ctrl.GetUserTransactions(userId)
+			if err != nil {
+				sendJSONError(w, mapPaymentErrorStatus(err), err.Error())
+				return
+			}
+			sendJSON(w, http.StatusOK, map[string]interface{}{"success": true, "total": len(list), "data": list})
 			return
 		}
 
-		list, err := ctrl.GetUserTransactions(userId)
-		if err != nil {
-			sendJSONError(w, http.StatusInternalServerError, err.Error())
+		if r.Method == http.MethodDelete {
+			txId, _ := strconv.Atoi(r.URL.Query().Get("transaction_id"))
+			if txId <= 0 {
+				txId, _ = strconv.Atoi(r.URL.Query().Get("id"))
+			}
+			userId, _ := strconv.Atoi(r.URL.Query().Get("user_id"))
+			ok, err := ctrl.CancelUserTransaction(txId, userId)
+			if err != nil {
+				sendJSONError(w, mapPaymentErrorStatus(err), err.Error())
+				return
+			}
+			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Transaksi berhasil dibatalkan."})
 			return
 		}
-		sendJSON(w, http.StatusOK, map[string]interface{}{"success": true, "total": len(list), "data": list})
+
+		sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 	}
 }
 
@@ -732,26 +798,60 @@ func AdminTransactionsHttpHandler(ctrl *ProsesPembayaranController) http.Handler
 		}
 
 		if r.Method == http.MethodGet {
-			list, err := ctrl.GetAllTransactions()
+			statusFilter := r.URL.Query().Get("status")
+			search := r.URL.Query().Get("search")
+			list, err := ctrl.GetAllTransactionsFiltered(statusFilter, search)
 			if err != nil {
-				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				sendJSONError(w, mapPaymentErrorStatus(err), err.Error())
 				return
 			}
 			sendJSON(w, http.StatusOK, map[string]interface{}{"success": true, "total": len(list), "data": list})
 		} else if r.Method == http.MethodPut {
-			body, _ := io.ReadAll(r.Body)
+			body, err := io.ReadAll(r.Body)
 			defer r.Body.Close()
-			var req struct {
-				TransactionId int    `json:"transaction_id"`
-				Status        string `json:"status"`
-			}
-			_ = json.Unmarshal(body, &req)
-			ok, err := ctrl.ProcessPayment(req.TransactionId, req.Status)
 			if err != nil {
-				sendJSONError(w, http.StatusBadRequest, err.Error())
+				sendJSONError(w, http.StatusBadRequest, "Gagal membaca body permintaan.")
 				return
 			}
-			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Status transaksi berhasil diubah oleh Admin."})
+			var req struct {
+				TransactionId int    `json:"transaction_id"`
+				AdminId       int    `json:"admin_id"`
+				Status        string `json:"status"`
+				AdminNote     string `json:"admin_note"`
+				Note          string `json:"note"`
+				Reason        string `json:"reason"`
+			}
+			if err := json.Unmarshal(body, &req); err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+				return
+			}
+
+			note := req.AdminNote
+			if note == "" {
+				note = req.Note
+			}
+			if note == "" {
+				note = req.Reason
+			}
+
+			ok, err := ctrl.ReviewTransaction(req.TransactionId, req.AdminId, req.Status, note)
+			if err != nil {
+				sendJSONError(w, mapPaymentErrorStatus(err), err.Error())
+				return
+			}
+			normalized, _ := normalizePaymentStatus(req.Status)
+			msg := "Status transaksi berhasil diubah oleh Admin."
+			if normalized == "Berhasil" {
+				msg = "Transaksi disetujui dan status Premium pengguna telah diaktifkan."
+			} else if normalized == "Gagal" {
+				msg = "Transaksi ditolak dan status diperbarui menjadi Gagal."
+			}
+			sendJSON(w, http.StatusOK, map[string]interface{}{
+				"success":    ok,
+				"status":     normalized,
+				"admin_note": strings.TrimSpace(note),
+				"message":    msg,
+			})
 		} else {
 			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 		}

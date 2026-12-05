@@ -1,6 +1,8 @@
-import { comics as defaultComics  } from "./data.js";
-import { header } from "./header.js";
+import { comics as defaultComics } from "./data.js";
+import { header, setupSidebar } from "./header.js";
 import { frontReview } from "./review.js";
+import { getApiBase, getAllComics, mapApiComicToLocal, normalizeVerificationStatus } from "./comicData.js";
+import { updateThemeButton } from "./theme.js";
 
 const DETAIL_ICONS = {
     arrowLeft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
@@ -34,54 +36,33 @@ const escapeHTML = value =>
         "'": "&#39;"
     })[char]);
 
-function getAllComics() {
-    let savedComics = [];
-
-    try {
-        savedComics = JSON.parse(
-            localStorage.getItem("comicid_creator_comics") || "[]"
-        );
-
-        if (!Array.isArray(savedComics)) {
-            savedComics = [];
-        }
-    } catch (error) {
-        console.error("Gagal membaca komik kreator:", error);
-    }
-
-    const savedMap = new Map(
-        savedComics.map(comic => [Number(comic.id), comic])
-    );
-
-    const allComics = defaultComics.map(comic => {
-        return savedMap.get(Number(comic.id)) || { ...comic };
-    });
-
-    savedComics.forEach(savedComic => {
-        const alreadyExists = allComics.some(
-            comic => Number(comic.id) === Number(savedComic.id)
-        );
-
-        if (!alreadyExists) {
-            allComics.push(savedComic);
-        }
-    });
-
-    return allComics;
-}
-
-export function frontComicDetail() {
+export async function frontComicDetail() {
     const app = document.getElementById("app");
     if (!app) return;
 
     const params = new URLSearchParams(window.location.search);
     const comicId = params.get("id");
+    const apiBase = getApiBase();
 
-    const allComics = getAllComics();
+    const fallbackList = getAllComics({ includeUnverified: true });
+    let comic = fallbackList.find(item => String(item.id) === String(comicId)) || null;
 
-    const comic = allComics.find(
-        item => String(item.id) === String(comicId)
-    );
+    if (comicId) {
+        try {
+            const res = await fetch(`${apiBase}/api/comics/detail?id=${encodeURIComponent(comicId)}`);
+            if (res.status === 404) {
+                comic = null;
+            } else if (res.ok) {
+                const json = await res.json();
+                if (json && json.success && json.data) {
+                    const defaultMatch = defaultComics.find(c => Number(c.id) === Number(comicId)) || {};
+                    comic = mapApiComicToLocal(json.data, comic || defaultMatch);
+                }
+            }
+        } catch (err) {
+            console.warn("Sync detail komik (offline fallback):", err);
+        }
+    }
 
     if (!comic) {
         app.innerHTML = `
@@ -91,6 +72,36 @@ export function frontComicDetail() {
                 <a href="home.html">Kembali ke beranda</a>
             </main>
         `;
+        setupSidebar();
+        updateThemeButton();
+        return;
+    }
+
+    const isLoggedIn = localStorage.getItem("comicid_logged_in") === "true";
+    const viewerRole = localStorage.getItem("comicid_logged_in_role");
+    const viewerId = Number(localStorage.getItem("comicid_user_id") || 0);
+    const verificationStatus = normalizeVerificationStatus(comic.verificationStatus);
+    const canPreviewUnverified = isLoggedIn && (
+        viewerRole === "Admin" ||
+        (viewerRole === "Kreator" && Number(comic.creatorId) === viewerId)
+    );
+
+    if (verificationStatus !== "Approved" && !canPreviewUnverified) {
+        app.innerHTML = `
+            ${header()}
+            <main class="comic-detail-container">
+                <section class="detail-section" style="text-align:center; padding:2.5rem 1.5rem;">
+                    <p class="detail-eyebrow">VERIFIKASI KELAYAKAN</p>
+                    <h1>Komik Belum Tersedia untuk Publik</h1>
+                    <p style="color:var(--muted); max-width:520px; margin:0.65rem auto 1.35rem;">
+                        Komik ini masih dalam proses peninjauan kelayakan oleh Admin atau sedang direvisi oleh kreator.
+                    </p>
+                    <a href="home.html" class="detail-read-btn" style="display:inline-flex;">Kembali ke Beranda</a>
+                </section>
+            </main>
+        `;
+        setupSidebar();
+        updateThemeButton();
         return;
     }
 
@@ -371,6 +382,26 @@ export function frontComicDetail() {
     }
 
     function frontPage() {
+        const previewBannerHtml = verificationStatus !== "Approved" ? `
+            <div class="detail-section" style="margin-bottom:1rem; padding:0.9rem 1.15rem; border-color:${verificationStatus === "Rejected" ? "rgba(239,68,68,0.45)" : "rgba(245,158,11,0.45)"}; background:${verificationStatus === "Rejected" ? "rgba(239,68,68,0.08)" : "rgba(245,158,11,0.08)"};">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;">
+                    <div>
+                        <strong style="color:${verificationStatus === "Rejected" ? "#ef4444" : "#f59e0b"};">
+                            Mode Pratinjau (${verificationStatus === "Rejected" ? "Ditolak / Perlu Revisi" : "Menunggu Verifikasi Admin"})
+                        </strong>
+                        <p style="margin:0.25rem 0 0; font-size:0.84rem; color:var(--muted);">
+                            ${comic.verificationNote
+                                ? `Catatan Admin: ${escapeHTML(comic.verificationNote)}`
+                                : "Komik ini belum tampil di katalog publik sebelum disetujui Admin."}
+                        </p>
+                    </div>
+                    <a href="${viewerRole === "Admin" ? "verifikasiKomik.html" : "manajemenDataKomik.html"}" class="detail-back" style="margin:0;">
+                        ${viewerRole === "Admin" ? "Kembali ke Verifikasi Komik →" : "Kembali ke Studio Kreator →"}
+                    </a>
+                </div>
+            </div>
+        ` : "";
+
         app.innerHTML = `
             ${header()}
 
@@ -379,6 +410,7 @@ export function frontComicDetail() {
                     ${renderIcon("arrowLeft", 15)}
                     <span>Kembali ke beranda</span>
                 </a>
+                ${previewBannerHtml}
 
                 <section class="comic-detail-hero">
                     <div class="detail-hero-banner">
@@ -537,17 +569,9 @@ export function frontComicDetail() {
             </main>
         `;
         
+        setupSidebar();
+        updateThemeButton();
         updateBookmarkButton();
-
-        if (comicId) {
-            fetch(`/api/comics/detail?id=${comicId}`)
-                .then(res => res.json())
-                .then(res => {
-                    if (res && res.success && res.data) {
-                        console.log("[Backend Sync] Detail komik termuat:", res.data.title);
-                    }
-                }).catch(e => console.warn("Sync detail komik:", e));
-        }
 
         document
             .getElementById("comic-bookmark-btn")
@@ -604,18 +628,19 @@ export function frontComicDetail() {
         frontReview(comic);
 
         // Catat dan tampilkan jumlah views komik dari database (tabel comic_views)
-        const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
         const currentUserId = getBookmarkUserId();
-        const payload = {
-            comic_id: Number(comic.id),
-            user_id: currentUserId ? Number(currentUserId) : null
-        };
+        if (verificationStatus === "Approved") {
+            const payload = {
+                comic_id: Number(comic.id),
+                user_id: currentUserId ? Number(currentUserId) : null
+            };
 
-        fetch(`${apiBase}/api/comics/view`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        }).catch(err => console.warn("Pencatatan view komik:", err));
+            fetch(`${apiBase}/api/comics/view`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            }).catch(err => console.warn("Pencatatan view komik:", err));
+        }
 
         fetch(`${apiBase}/api/comics/views?comic_id=${comic.id}`)
             .then(res => res.json())

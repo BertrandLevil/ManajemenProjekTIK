@@ -2,13 +2,88 @@ package main
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
+
+var configuredStorageDir string
+
+func resolveStorageDirForCovers() string {
+	if configuredStorageDir != "" {
+		return configuredStorageDir
+	}
+	cwd, _ := os.Getwd()
+	candidates := []string{
+		filepath.Join(cwd, "..", "storage"),
+		filepath.Join(cwd, "backend", "storage"),
+		filepath.Join(cwd, "Progress", "backend", "storage"),
+	}
+	for _, cand := range candidates {
+		if info, err := os.Stat(cand); err == nil && info.IsDir() {
+			return cand
+		}
+	}
+	return filepath.Join(cwd, "..", "storage")
+}
+
+func persistCoverDataURLIfNeeded(cover string) string {
+	cover = strings.TrimSpace(cover)
+	if cover == "" {
+		return ""
+	}
+	if !strings.HasPrefix(cover, "data:image/") {
+		if len(cover) > 255 {
+			return cover[:255]
+		}
+		return cover
+	}
+
+	commaIdx := strings.Index(cover, ",")
+	if commaIdx <= 0 {
+		return ""
+	}
+	meta := strings.ToLower(cover[:commaIdx])
+	if !strings.Contains(meta, ";base64") {
+		return ""
+	}
+
+	ext := ""
+	switch {
+	case strings.Contains(meta, "image/png"):
+		ext = ".png"
+	case strings.Contains(meta, "image/jpeg"), strings.Contains(meta, "image/jpg"):
+		ext = ".jpg"
+	case strings.Contains(meta, "image/webp"):
+		ext = ".webp"
+	case strings.Contains(meta, "image/avif"):
+		ext = ".avif"
+	default:
+		return ""
+	}
+
+	rawBytes, err := base64.StdEncoding.DecodeString(cover[commaIdx+1:])
+	if err != nil || len(rawBytes) == 0 || len(rawBytes) > 10<<20 {
+		return ""
+	}
+
+	coversDir := filepath.Join(resolveStorageDirForCovers(), "covers")
+	if err := os.MkdirAll(coversDir, 0755); err != nil {
+		return ""
+	}
+	fileName := fmt.Sprintf("cover_%d%s", time.Now().UnixNano(), ext)
+	targetPath := filepath.Join(coversDir, fileName)
+	if err := os.WriteFile(targetPath, rawBytes, 0644); err != nil {
+		return ""
+	}
+	return "/storage/covers/" + fileName
+}
 
 func normalizeJSONField(value string) interface{} {
 	value = strings.TrimSpace(value)
@@ -717,27 +792,102 @@ func NewKomikController() *KomikController {
 	return &KomikController{}
 }
 
+func parseStringArrayJSON(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" {
+		return []string{}
+	}
+	var arr []string
+	if err := json.Unmarshal([]byte(raw), &arr); err == nil {
+		out := make([]string, 0, len(arr))
+		for _, item := range arr {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+		return out
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+const komikSelectCols = `SELECT k.id, k.creatorID, COALESCE(u.username, '') AS nama_kreator,
+                 k.title, COALESCE(NULLIF(k.author, ''), COALESCE(u.username, '')) AS author,
+                 COALESCE(k.description, '') AS deskripsi,
+                 COALESCE(CAST(k.studio AS CHAR), '-') AS nama_studio,
+                 COALESCE(NULLIF(k.category, ''), 'Komik') AS category,
+                 COALESCE(CAST(k.genre AS CHAR), '[]') AS genre_json,
+                 COALESCE(NULLIF(k.color, ''), '#8b5cf6') AS color,
+                 COALESCE(NULLIF(k.status, ''), 'On-going') AS status,
+                 COALESCE(k.cover, '') AS cover,
+                 COALESCE(k.isTrending, 0) AS is_trending,
+                 COALESCE(k.isPopular, 0) AS is_popular,
+                 k.rating,
+                 (SELECT COUNT(*) FROM bab b WHERE b.id_komik = k.id) AS total_bab,
+                 COALESCE(k.verification_status, 'Approved') AS verification_status,
+                 COALESCE(k.verification_note, '') AS verification_note,
+                 k.verified_by,
+                 COALESCE(adm.username, '') AS verified_by_name,
+                 COALESCE(DATE_FORMAT(k.verified_at, '%Y-%m-%d %H:%i:%s'), '') AS verified_at
+                 FROM komik k
+                 LEFT JOIN pengguna u ON k.creatorID = u.id_pengguna
+                 LEFT JOIN pengguna adm ON k.verified_by = adm.id_pengguna `
+
+func scanKomikDTO(scanner interface {
+	Scan(dest ...interface{}) error
+}) (KomikDTO, error) {
+	var (
+		k          KomikDTO
+		genreJSON  string
+		isTrending int
+		isPopular  int
+		verifiedBy sql.NullInt64
+	)
+	err := scanner.Scan(
+		&k.IdKomik, &k.IdKreator, &k.NamaKreator,
+		&k.NamaKomik, &k.Author, &k.Deskripsi, &k.NamaStudio,
+		&k.Category, &genreJSON, &k.Color, &k.Status, &k.Cover,
+		&isTrending, &isPopular, &k.RatingRataRata, &k.TotalChapters,
+		&k.VerificationStatus, &k.VerificationNote, &verifiedBy, &k.VerifiedByName, &k.VerifiedAt,
+	)
+	if err != nil {
+		return k, err
+	}
+	k.Genre = parseStringArrayJSON(genreJSON)
+	k.IsTrending = isTrending == 1
+	k.IsPopular = isPopular == 1
+	if verifiedBy.Valid {
+		v := int(verifiedBy.Int64)
+		k.VerifiedBy = &v
+	}
+	k.Categories = make([]string, 0)
+	return k, nil
+}
+
 func (c *KomikController) GetAllKomik(search, kategori, sortBy string) ([]KomikDTO, error) {
+	return c.GetAllKomikFiltered(search, kategori, sortBy, "", 0)
+}
+
+func (c *KomikController) GetAllKomikFiltered(search, kategori, sortBy, verificationStatus string, creatorId int) ([]KomikDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KomikController", "GetAllKomik", "ERROR", "Koneksi database gagal: %v", err)
 		return nil, err
 	}
 
-	sqlQuery := `SELECT k.id, k.creatorID, COALESCE(u.username, '') AS nama_kreator,
-                 k.title, COALESCE(k.description, '') AS deskripsi,
-                 COALESCE(CAST(k.studio AS CHAR), '-') AS nama_studio, k.rating,
-                 (SELECT COUNT(*) FROM bab b WHERE b.id_komik = k.id) AS total_bab
-                 FROM komik k
-                 LEFT JOIN pengguna u ON k.creatorID = u.id_pengguna
-                 WHERE 1=1 `
-
+	sqlQuery := komikSelectCols + `WHERE 1=1 `
 	var params []interface{}
 
 	if strings.TrimSpace(search) != "" {
-		sqlQuery += "AND (LOWER(k.title) LIKE LOWER(?) OR LOWER(COALESCE(k.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(CAST(k.studio AS CHAR), '')) LIKE LOWER(?)) "
+		sqlQuery += "AND (LOWER(k.title) LIKE LOWER(?) OR LOWER(COALESCE(k.author, '')) LIKE LOWER(?) OR LOWER(COALESCE(u.username, '')) LIKE LOWER(?) OR LOWER(COALESCE(k.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(CAST(k.studio AS CHAR), '')) LIKE LOWER(?)) "
 		pat := "%" + strings.TrimSpace(search) + "%"
-		params = append(params, pat, pat, pat)
+		params = append(params, pat, pat, pat, pat, pat)
 	}
 
 	if strings.TrimSpace(kategori) != "" {
@@ -747,6 +897,16 @@ func (c *KomikController) GetAllKomik(search, kategori, sortBy string) ([]KomikD
             WHERE LOWER(kat.nama_kategori) = LOWER(?) OR kk.id_kategori = ?
         )) `
 		params = append(params, strings.TrimSpace(kategori), strings.TrimSpace(kategori), strings.TrimSpace(kategori))
+	}
+
+	if creatorId > 0 {
+		sqlQuery += "AND k.creatorID = ? "
+		params = append(params, creatorId)
+	}
+
+	if vs := strings.TrimSpace(verificationStatus); vs != "" && !strings.EqualFold(vs, "all") {
+		sqlQuery += "AND LOWER(COALESCE(k.verification_status, 'Approved')) = LOWER(?) "
+		params = append(params, vs)
 	}
 
 	if sortBy == "rating" || sortBy == "popular" {
@@ -766,12 +926,11 @@ func (c *KomikController) GetAllKomik(search, kategori, sortBy string) ([]KomikD
 
 	list := make([]KomikDTO, 0)
 	for rows.Next() {
-		var k KomikDTO
-		if err := rows.Scan(&k.IdKomik, &k.IdKreator, &k.NamaKreator, &k.NamaKomik, &k.Deskripsi, &k.NamaStudio, &k.RatingRataRata, &k.TotalChapters); err != nil {
+		k, err := scanKomikDTO(rows)
+		if err != nil {
 			LogStatus("KomikController", "GetAllKomik", "ERROR", "Gagal scan data komik: %v", err)
 			return nil, err
 		}
-		k.Categories = make([]string, 0)
 		list = append(list, k)
 	}
 
@@ -789,7 +948,7 @@ func (c *KomikController) GetAllKomik(search, kategori, sortBy string) ([]KomikD
 		}
 	}
 
-	LogStatus("KomikController", "GetAllKomik", "SUCCESS", "Berhasil mengambil %d komik (search='%s', kategori='%s', sortBy='%s')", len(list), search, kategori, sortBy)
+	LogStatus("KomikController", "GetAllKomik", "SUCCESS", "Berhasil mengambil %d komik (search='%s', kategori='%s', sortBy='%s', verification='%s')", len(list), search, kategori, sortBy, verificationStatus)
 	return list, nil
 }
 
@@ -800,18 +959,8 @@ func (c *KomikController) GetKomikById(id int) (*KomikDTO, error) {
 		return nil, err
 	}
 
-	sqlQuery := `SELECT k.id, k.creatorID, COALESCE(u.username, '') AS nama_kreator,
-                 k.title, COALESCE(k.description, '') AS deskripsi,
-                 COALESCE(CAST(k.studio AS CHAR), '-') AS nama_studio, k.rating,
-                 (SELECT COUNT(*) FROM bab b WHERE b.id_komik = k.id) AS total_bab
-                 FROM komik k
-                 LEFT JOIN pengguna u ON k.creatorID = u.id_pengguna
-                 WHERE k.id = ?`
-
-	var k KomikDTO
-	err = conn.QueryRow(sqlQuery, id).Scan(
-		&k.IdKomik, &k.IdKreator, &k.NamaKreator, &k.NamaKomik, &k.Deskripsi, &k.NamaStudio, &k.RatingRataRata, &k.TotalChapters,
-	)
+	sqlQuery := komikSelectCols + `WHERE k.id = ?`
+	k, err := scanKomikDTO(conn.QueryRow(sqlQuery, id))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			LogStatus("KomikController", "GetKomikById", "NOT_FOUND", "Komik ID %d tidak ditemukan", id)
@@ -821,7 +970,6 @@ func (c *KomikController) GetKomikById(id int) (*KomikDTO, error) {
 		return nil, err
 	}
 
-	k.Categories = make([]string, 0)
 	catRows, err := conn.Query(`SELECT kat.nama_kategori FROM komik_kategori kk
                                 JOIN kategori kat ON kk.id_kategori = kat.id_kategori
                                 WHERE kk.id_komik = ?`, id)
@@ -851,9 +999,11 @@ func (c *KomikController) CreateKomik(idKreator int, title, author, desc, studio
 		return 0, err
 	}
 
+	cover = persistCoverDataURLIfNeeded(cover)
+
 	res, err := conn.Exec(`INSERT INTO komik
-		(creatorID, title, author, description, studio, category, genre, color, status, cover, rating)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00)`,
+		(creatorID, title, author, description, studio, category, genre, color, status, cover, rating, verification_status)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00, 'Pending')`,
 		idKreator, title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover)
 	if err != nil {
 		LogStatus("KomikController", "CreateKomik", "ERROR", "Gagal insert komik '%s': %v", title, err)
@@ -872,11 +1022,15 @@ func (c *KomikController) CreateKomik(idKreator int, title, author, desc, studio
 		}
 	}
 
-	LogStatus("KomikController", "CreateKomik", "SUCCESS", "Komik '%s' berhasil dibuat dengan ID %d oleh Kreator ID %d", title, newId, idKreator)
+	LogStatus("KomikController", "CreateKomik", "SUCCESS", "Komik '%s' berhasil dibuat dengan ID %d oleh Kreator ID %d (status verifikasi: Pending)", title, newId, idKreator)
 	return int(newId), nil
 }
 
 func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (bool, error) {
+	return c.UpdateKomikWithResubmit(idKomik, idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, false)
+}
+
+func (c *KomikController) UpdateKomikWithResubmit(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, resubmit bool) (bool, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		LogStatus("KomikController", "UpdateKomik", "FAILED", "Judul komik tidak boleh kosong")
@@ -889,13 +1043,32 @@ func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, author, des
 		return false, err
 	}
 
-	res, err := conn.Exec(
-		`UPDATE komik
-    SET title = ?, author = ?, description = ?, studio = ?, category = ?,
-		genre = ?, color = ?, status = ?, cover = ?
-    WHERE id = ? AND creatorID = ?`,
-		title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, idKomik, idKreator,
-	)
+	cover = persistCoverDataURLIfNeeded(cover)
+
+	var currentVerification string
+	_ = conn.QueryRow(`SELECT COALESCE(verification_status, 'Approved') FROM komik WHERE id = ? AND creatorID = ?`, idKomik, idKreator).Scan(&currentVerification)
+
+	shouldResetPending := resubmit || strings.EqualFold(currentVerification, "Rejected")
+
+	var res sql.Result
+	if shouldResetPending {
+		res, err = conn.Exec(
+			`UPDATE komik
+			 SET title = ?, author = ?, description = ?, studio = ?, category = ?,
+				 genre = ?, color = ?, status = ?, cover = ?,
+				 verification_status = 'Pending', verification_note = NULL, verified_by = NULL, verified_at = NULL
+			 WHERE id = ? AND creatorID = ?`,
+			title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, idKomik, idKreator,
+		)
+	} else {
+		res, err = conn.Exec(
+			`UPDATE komik
+			 SET title = ?, author = ?, description = ?, studio = ?, category = ?,
+				 genre = ?, color = ?, status = ?, cover = ?
+			 WHERE id = ? AND creatorID = ?`,
+			title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, idKomik, idKreator,
+		)
+	}
 	if err != nil {
 		LogStatus("KomikController", "UpdateKomik", "ERROR", "Gagal update komik ID %d: %v", idKomik, err)
 		return false, err
@@ -911,8 +1084,8 @@ func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, author, des
 	}
 
 	ra, _ := res.RowsAffected()
-	if ra > 0 {
-		LogStatus("KomikController", "UpdateKomik", "SUCCESS", "Komik ID %d ('%s') berhasil diperbarui", idKomik, title)
+	if ra > 0 || currentVerification != "" {
+		LogStatus("KomikController", "UpdateKomik", "SUCCESS", "Komik ID %d ('%s') berhasil diperbarui (resubmit=%t)", idKomik, title, shouldResetPending)
 		return true, nil
 	}
 	LogStatus("KomikController", "UpdateKomik", "NOT_FOUND", "Komik ID %d tidak ditemukan untuk diperbarui", idKomik)
@@ -939,7 +1112,47 @@ func (c *KomikController) DeleteKomik(id int) (bool, error) {
 	return false, nil
 }
 
+var (
+	ErrVerifyUnauthorized = errors.New("Hanya admin yang dapat memverifikasi komik.")
+	ErrVerifyNotFound     = errors.New("Komik tidak ditemukan.")
+	ErrVerifyBadInput     = errors.New("Input verifikasi tidak valid.")
+)
+
+func normalizeVerificationDecision(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "approved", "approve", "layak", "verified", "verify":
+		return "Approved", true
+	case "rejected", "reject", "tolak", "ditolak":
+		return "Rejected", true
+	case "pending", "menunggu":
+		return "Pending", true
+	default:
+		return "", false
+	}
+}
+
 func (c *KomikController) VerifyKomik(comicId, adminId int) (bool, error) {
+	return c.VerifyKomikWithDecision(comicId, adminId, "Approved", "")
+}
+
+func (c *KomikController) VerifyKomikWithDecision(comicId, adminId int, decision, note string) (bool, error) {
+	if comicId <= 0 || adminId <= 0 {
+		return false, ErrVerifyBadInput
+	}
+
+	normalizedStatus, ok := normalizeVerificationDecision(decision)
+	if !ok {
+		return false, fmt.Errorf("%w: status harus Approved, Rejected, atau Pending", ErrVerifyBadInput)
+	}
+
+	cleanNote := strings.TrimSpace(note)
+	if normalizedStatus == "Rejected" && cleanNote == "" {
+		return false, fmt.Errorf("%w: alasan penolakan wajib diisi", ErrVerifyBadInput)
+	}
+	if runes := []rune(cleanNote); len(runes) > 500 {
+		cleanNote = string(runes[:500])
+	}
+
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KomikController", "VerifyKomik", "ERROR", "Koneksi database gagal: %v", err)
@@ -950,13 +1163,46 @@ func (c *KomikController) VerifyKomik(comicId, adminId int) (bool, error) {
 	err = conn.QueryRow("SELECT role FROM pengguna WHERE id_pengguna = ?", adminId).Scan(&role)
 	if err != nil {
 		LogStatus("KomikController", "VerifyKomik", "FAILED", "Admin ID %d tidak ditemukan: %v", adminId, err)
-		return false, errors.New("Admin tidak ditemukan.")
+		return false, ErrVerifyUnauthorized
 	}
 	if role != "Admin" {
 		LogStatus("KomikController", "VerifyKomik", "FAILED", "Pengguna ID %d bukan Admin (Role: %s)", adminId, role)
-		return false, errors.New("Hanya admin yang dapat memverifikasi komik.")
+		return false, ErrVerifyUnauthorized
 	}
-	LogStatus("KomikController", "VerifyKomik", "SUCCESS", "Admin ID %d berhasil memverifikasi komik ID %d", adminId, comicId)
+
+	var existingId int
+	err = conn.QueryRow("SELECT id FROM komik WHERE id = ?", comicId).Scan(&existingId)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			LogStatus("KomikController", "VerifyKomik", "NOT_FOUND", "Komik ID %d tidak ditemukan", comicId)
+			return false, ErrVerifyNotFound
+		}
+		LogStatus("KomikController", "VerifyKomik", "ERROR", "Gagal memeriksa komik ID %d: %v", comicId, err)
+		return false, err
+	}
+
+	var noteArg interface{}
+	if cleanNote != "" {
+		noteArg = cleanNote
+	}
+
+	if normalizedStatus == "Pending" {
+		_, err = conn.Exec(
+			`UPDATE komik SET verification_status = 'Pending', verification_note = ?, verified_by = NULL, verified_at = NULL WHERE id = ?`,
+			noteArg, comicId,
+		)
+	} else {
+		_, err = conn.Exec(
+			`UPDATE komik SET verification_status = ?, verification_note = ?, verified_by = ?, verified_at = NOW() WHERE id = ?`,
+			normalizedStatus, noteArg, adminId, comicId,
+		)
+	}
+	if err != nil {
+		LogStatus("KomikController", "VerifyKomik", "ERROR", "Gagal memperbarui status verifikasi komik ID %d: %v", comicId, err)
+		return false, err
+	}
+
+	LogStatus("KomikController", "VerifyKomik", "SUCCESS", "Admin ID %d menetapkan status verifikasi komik ID %d -> %s", adminId, comicId, normalizedStatus)
 	return true, nil
 }
 
@@ -1360,15 +1606,149 @@ func (c *ProsesPembayaranController) GetUserIdByEmail(email string) (int, error)
 	return id, nil
 }
 
-func (c *ProsesPembayaranController) Checkout(userId int, method string, amount float64) (int, error) {
+var (
+	ErrPaymentUnauthorized = errors.New("Hanya admin yang dapat memverifikasi transaksi pembayaran.")
+	ErrPaymentNotFound     = errors.New("Transaksi pembayaran tidak ditemukan.")
+	ErrPaymentBadInput     = errors.New("Input pembayaran tidak valid.")
+	ErrPaymentConflict     = errors.New("Status transaksi sudah final dan tidak dapat diubah.")
+)
+
+func normalizePaymentStatus(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "berhasil", "success", "approved", "approve", "paid", "setuju":
+		return "Berhasil", true
+	case "gagal", "failed", "rejected", "reject", "tolak", "cancelled", "cancel":
+		return "Gagal", true
+	case "menunggu", "pending":
+		return "Menunggu", true
+	default:
+		return "", false
+	}
+}
+
+const transaksiSelectCols = `SELECT t.id_transaksi, t.id_pengguna, COALESCE(u.username, ''), COALESCE(u.email, ''),
+              COALESCE(u.is_premium, 0), t.metode_pembayaran, t.status_pembayaran, t.jumlah_bayar,
+              COALESCE(DATE_FORMAT(t.tanggal_transaksi, '%Y-%m-%d %H:%i:%s'), ''),
+              COALESCE(t.admin_note, ''), t.verified_by, COALESCE(adm.username, ''),
+              COALESCE(DATE_FORMAT(t.verified_at, '%Y-%m-%d %H:%i:%s'), '')
+              FROM transaksi t
+              JOIN pengguna u ON t.id_pengguna = u.id_pengguna
+              LEFT JOIN pengguna adm ON t.verified_by = adm.id_pengguna `
+
+func scanTransaksiDTO(scanner interface {
+	Scan(dest ...interface{}) error
+}) (TransaksiDTO, error) {
+	var (
+		t          TransaksiDTO
+		isPremInt  int
+		verifiedBy sql.NullInt64
+	)
+	err := scanner.Scan(
+		&t.IdTransaksi, &t.IdPengguna, &t.Username, &t.Email,
+		&isPremInt, &t.MetodePembayaran, &t.StatusPembayaran, &t.JumlahBayar,
+		&t.TanggalTransaksi, &t.AdminNote, &verifiedBy, &t.VerifiedByName, &t.VerifiedAt,
+	)
+	if err != nil {
+		return t, err
+	}
+	t.IsPremium = isPremInt == 1
+	if verifiedBy.Valid {
+		v := int(verifiedBy.Int64)
+		t.VerifiedBy = &v
+	}
+	return t, nil
+}
+
+const premiumSubscriptionPrice = 30000.0
+
+func normalizePaymentMethod(raw string) (string, bool) {
+	method := strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(raw)), " "))
+	switch method {
+	case "qris":
+		return "QRIS", true
+	case "e-wallet - gopay", "e-wallet - ovo", "e-wallet - dana", "e-wallet - shopeepay",
+		"gopay", "ovo", "dana", "shopeepay":
+		channel := strings.TrimSpace(strings.TrimPrefix(method, "e-wallet - "))
+		if channel == method {
+			channel = method
+		}
+		switch channel {
+		case "gopay":
+			return "E-Wallet - GoPay", true
+		case "ovo":
+			return "E-Wallet - OVO", true
+		case "dana":
+			return "E-Wallet - DANA", true
+		case "shopeepay":
+			return "E-Wallet - ShopeePay", true
+		default:
+			return "", false
+		}
+	case "transfer bank - bca", "bca", "transfer bank - bni", "bni",
+		"transfer bank - bri", "bri", "transfer bank - mandiri", "mandiri":
+		channel := strings.TrimSpace(strings.TrimPrefix(method, "transfer bank - "))
+		if channel == method {
+			channel = method
+		}
+		switch channel {
+		case "bca":
+			return "Transfer Bank - BCA", true
+		case "bni":
+			return "Transfer Bank - BNI", true
+		case "bri":
+			return "Transfer Bank - BRI", true
+		case "mandiri":
+			return "Transfer Bank - Mandiri", true
+		default:
+			return "", false
+		}
+	default:
+		return "", false
+	}
+}
+
+func (c *ProsesPembayaranController) Checkout(userId int, rawMethod string) (int, error) {
+	if userId <= 0 {
+		LogStatus("ProsesPembayaranController", "Checkout", "FAILED", "User ID tidak valid: %d", userId)
+		return 0, fmt.Errorf("%w: user_id wajib diisi", ErrPaymentBadInput)
+	}
+	method, ok := normalizePaymentMethod(rawMethod)
+	if !ok {
+		LogStatus("ProsesPembayaranController", "Checkout", "FAILED", "Metode pembayaran tidak didukung untuk User ID %d", userId)
+		return 0, fmt.Errorf("%w: metode pembayaran tidak didukung", ErrPaymentBadInput)
+	}
+
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("ProsesPembayaranController", "Checkout", "ERROR", "Koneksi database gagal: %v", err)
 		return 0, err
 	}
+	tx, err := conn.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
 
-	res, err := conn.Exec("INSERT INTO transaksi (id_pengguna, metode_pembayaran, status_pembayaran, jumlah_bayar, tanggal_transaksi) VALUES (?, ?, 'Menunggu', ?, NOW())",
-		userId, method, amount)
+	var (
+		existingUserId int
+		userRole       string
+		isPremInt      int
+	)
+	if err := tx.QueryRow("SELECT id_pengguna, role, is_premium FROM pengguna WHERE id_pengguna = ? FOR UPDATE", userId).Scan(&existingUserId, &userRole, &isPremInt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, fmt.Errorf("%w: akun pengguna tidak ditemukan", ErrPaymentBadInput)
+		}
+		return 0, err
+	}
+	if userRole == "Admin" {
+		return 0, fmt.Errorf("%w: akun Admin tidak memerlukan langganan Premium", ErrPaymentBadInput)
+	}
+	if isPremInt == 1 {
+		return 0, fmt.Errorf("%w: akun Anda sudah memiliki status Premium aktif", ErrPaymentBadInput)
+	}
+
+	res, err := tx.Exec("INSERT INTO transaksi (id_pengguna, metode_pembayaran, status_pembayaran, jumlah_bayar, tanggal_transaksi) VALUES (?, ?, 'Menunggu', ?, NOW())",
+		userId, method, premiumSubscriptionPrice)
 	if err != nil {
 		LogStatus("ProsesPembayaranController", "Checkout", "ERROR", "Gagal membuat transaksi baru untuk User ID %d: %v", userId, err)
 		return 0, err
@@ -1378,58 +1758,167 @@ func (c *ProsesPembayaranController) Checkout(userId int, method string, amount 
 		LogStatus("ProsesPembayaranController", "Checkout", "ERROR", "Gagal membaca lastInsertId transaksi: %v", err)
 		return 0, err
 	}
-	LogStatus("ProsesPembayaranController", "Checkout", "SUCCESS", "Checkout berhasil dibuat (Transaksi ID: %d, User ID: %d, Metode: %s, Jumlah: Rp%.2f)", id, userId, method, amount)
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	LogStatus("ProsesPembayaranController", "Checkout", "SUCCESS", "Checkout demo berhasil dibuat (Transaksi ID: %d, User ID: %d, Metode: %s, Jumlah: Rp%.2f)", id, userId, method, premiumSubscriptionPrice)
 	return int(id), nil
 }
 
-func (c *ProsesPembayaranController) ProcessPayment(txId int, status string) (bool, error) {
+func (c *ProsesPembayaranController) ReviewTransaction(txId, adminId int, status, note string) (bool, error) {
+	if txId <= 0 {
+		return false, fmt.Errorf("%w: transaction_id wajib diisi", ErrPaymentBadInput)
+	}
+
+	normalizedStatus, ok := normalizePaymentStatus(status)
+	if !ok {
+		return false, fmt.Errorf("%w: status harus Berhasil, Gagal, atau Menunggu", ErrPaymentBadInput)
+	}
+
+	cleanNote := strings.TrimSpace(note)
+	if runes := []rune(cleanNote); len(runes) > 500 {
+		cleanNote = string(runes[:500])
+	}
+
 	conn, err := GetConnection()
 	if err != nil {
-		LogStatus("ProsesPembayaranController", "ProcessPayment", "ERROR", "Koneksi database gagal: %v", err)
+		LogStatus("ProsesPembayaranController", "ReviewTransaction", "ERROR", "Koneksi database gagal: %v", err)
 		return false, err
 	}
 
-	if status != "Berhasil" {
-		status = "Gagal"
+	if adminId <= 0 {
+		return false, ErrPaymentUnauthorized
+	}
+	if normalizedStatus == "Menunggu" {
+		return false, fmt.Errorf("%w: keputusan Admin harus Berhasil atau Gagal", ErrPaymentBadInput)
+	}
+	if normalizedStatus == "Gagal" && cleanNote == "" {
+		return false, fmt.Errorf("%w: alasan penolakan transaksi wajib diisi", ErrPaymentBadInput)
+	}
+
+	tx, err := conn.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var adminRole string
+	if err := tx.QueryRow("SELECT role FROM pengguna WHERE id_pengguna = ?", adminId).Scan(&adminRole); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, ErrPaymentUnauthorized
+		}
+		return false, err
+	}
+	if adminRole != "Admin" {
+		LogStatus("ProsesPembayaranController", "ReviewTransaction", "FAILED", "Pengguna ID %d bukan Admin", adminId)
+		return false, ErrPaymentUnauthorized
 	}
 
 	var userId int
-	err = conn.QueryRow("SELECT id_pengguna FROM transaksi WHERE id_transaksi = ?", txId).Scan(&userId)
+	var currentStatus string
+	err = tx.QueryRow("SELECT id_pengguna, status_pembayaran FROM transaksi WHERE id_transaksi = ? FOR UPDATE", txId).Scan(&userId, &currentStatus)
 	if err != nil {
-		LogStatus("ProsesPembayaranController", "ProcessPayment", "ERROR", "Transaksi ID %d tidak ditemukan: %v", txId, err)
+		if errors.Is(err, sql.ErrNoRows) {
+			LogStatus("ProsesPembayaranController", "ReviewTransaction", "NOT_FOUND", "Transaksi ID %d tidak ditemukan", txId)
+			return false, ErrPaymentNotFound
+		}
+		LogStatus("ProsesPembayaranController", "ReviewTransaction", "ERROR", "Gagal memeriksa transaksi ID %d: %v", txId, err)
 		return false, err
 	}
 
-	_, err = conn.Exec("UPDATE transaksi SET status_pembayaran = ? WHERE id_transaksi = ?", status, txId)
+	if !strings.EqualFold(currentStatus, "Menunggu") {
+		if strings.EqualFold(currentStatus, normalizedStatus) {
+			return true, nil
+		}
+		return false, ErrPaymentConflict
+	}
+
+	var noteArg interface{}
+	if cleanNote != "" {
+		noteArg = cleanNote
+	}
+
+	_, err = tx.Exec("UPDATE transaksi SET status_pembayaran = ?, admin_note = ?, verified_by = ?, verified_at = NOW() WHERE id_transaksi = ? AND status_pembayaran = 'Menunggu'", normalizedStatus, noteArg, adminId, txId)
 	if err != nil {
-		LogStatus("ProsesPembayaranController", "ProcessPayment", "ERROR", "Gagal memperbarui status transaksi ID %d: %v", txId, err)
+		LogStatus("ProsesPembayaranController", "ReviewTransaction", "ERROR", "Gagal memperbarui status transaksi ID %d: %v", txId, err)
 		return false, err
 	}
 
-	if status == "Berhasil" {
-		_, _ = conn.Exec("UPDATE pengguna SET is_premium = 1 WHERE id_pengguna = ?", userId)
-		LogStatus("ProsesPembayaranController", "ProcessPayment", "SUCCESS", "Transaksi ID %d Berhasil - Akun User ID %d ditingkatkan ke Premium", txId, userId)
-	} else {
-		LogStatus("ProsesPembayaranController", "ProcessPayment", "SUCCESS", "Transaksi ID %d diproses dengan status '%s' (User ID: %d)", txId, status, userId)
+	if normalizedStatus == "Berhasil" {
+		_, err := tx.Exec("UPDATE pengguna SET is_premium = 1 WHERE id_pengguna = ?", userId)
+		if err != nil {
+			LogStatus("ProsesPembayaranController", "ReviewTransaction", "ERROR", "Gagal mengaktifkan Premium untuk User ID %d: %v", userId, err)
+			return false, err
+		}
 	}
 
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+
+	LogStatus("ProsesPembayaranController", "ReviewTransaction", "SUCCESS", "Transaksi ID %d diputuskan '%s' oleh Admin ID %d (User ID: %d)", txId, normalizedStatus, adminId, userId)
+	return true, nil
+}
+
+func (c *ProsesPembayaranController) CancelUserTransaction(txId, userId int) (bool, error) {
+	if txId <= 0 || userId <= 0 {
+		return false, fmt.Errorf("%w: transaction_id dan user_id wajib diisi", ErrPaymentBadInput)
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		return false, err
+	}
+
+	tx, err := conn.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var ownerId int
+	var currentStatus string
+	err = tx.QueryRow("SELECT id_pengguna, status_pembayaran FROM transaksi WHERE id_transaksi = ? FOR UPDATE", txId).Scan(&ownerId, &currentStatus)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, ErrPaymentNotFound
+		}
+		return false, err
+	}
+	if ownerId != userId {
+		return false, fmt.Errorf("%w: transaksi bukan milik pengguna ini", ErrPaymentUnauthorized)
+	}
+	if !strings.EqualFold(currentStatus, "Menunggu") {
+		return false, fmt.Errorf("%w: hanya transaksi berstatus Menunggu yang dapat dibatalkan", ErrPaymentBadInput)
+	}
+
+	result, err := tx.Exec("UPDATE transaksi SET status_pembayaran = 'Gagal', admin_note = 'Dibatalkan oleh pengguna' WHERE id_transaksi = ? AND status_pembayaran = 'Menunggu'", txId)
+	if err != nil {
+		return false, err
+	}
+	if affected, err := result.RowsAffected(); err != nil {
+		return false, err
+	} else if affected == 0 {
+		return false, ErrPaymentConflict
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 
 func (c *ProsesPembayaranController) GetUserTransactions(userId int) ([]TransaksiDTO, error) {
+	if userId <= 0 {
+		return nil, fmt.Errorf("%w: user_id wajib diisi", ErrPaymentBadInput)
+	}
+
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("ProsesPembayaranController", "GetUserTransactions", "ERROR", "Koneksi database gagal untuk User ID %d: %v", userId, err)
 		return nil, err
 	}
 
-	query := `SELECT t.id_transaksi, t.id_pengguna, u.username, u.email,
-              t.metode_pembayaran, t.status_pembayaran, t.jumlah_bayar, t.tanggal_transaksi
-              FROM transaksi t
-              JOIN pengguna u ON t.id_pengguna = u.id_pengguna
-              WHERE t.id_pengguna = ?
-              ORDER BY t.tanggal_transaksi DESC`
-
+	query := transaksiSelectCols + `WHERE t.id_pengguna = ? ORDER BY t.tanggal_transaksi DESC, t.id_transaksi DESC`
 	rows, err := conn.Query(query, userId)
 	if err != nil {
 		LogStatus("ProsesPembayaranController", "GetUserTransactions", "ERROR", "Gagal query transaksi User ID %d: %v", userId, err)
@@ -1439,31 +1928,56 @@ func (c *ProsesPembayaranController) GetUserTransactions(userId int) ([]Transaks
 
 	list := make([]TransaksiDTO, 0)
 	for rows.Next() {
-		var t TransaksiDTO
-		if err := rows.Scan(&t.IdTransaksi, &t.IdPengguna, &t.Username, &t.Email, &t.MetodePembayaran, &t.StatusPembayaran, &t.JumlahBayar, &t.TanggalTransaksi); err != nil {
+		t, err := scanTransaksiDTO(rows)
+		if err != nil {
 			LogStatus("ProsesPembayaranController", "GetUserTransactions", "ERROR", "Gagal scan transaksi User ID %d: %v", userId, err)
 			return nil, err
 		}
 		list = append(list, t)
+	}
+	if err := rows.Err(); err != nil {
+		LogStatus("ProsesPembayaranController", "GetUserTransactions", "ERROR", "Gagal membaca transaksi User ID %d: %v", userId, err)
+		return nil, err
 	}
 	LogStatus("ProsesPembayaranController", "GetUserTransactions", "SUCCESS", "Berhasil mengambil %d transaksi untuk User ID %d", len(list), userId)
 	return list, nil
 }
 
 func (c *ProsesPembayaranController) GetAllTransactions() ([]TransaksiDTO, error) {
+	return c.GetAllTransactionsFiltered("", "")
+}
+
+func (c *ProsesPembayaranController) GetAllTransactionsFiltered(statusFilter, search string) ([]TransaksiDTO, error) {
+	whereParts := make([]string, 0)
+	params := make([]interface{}, 0)
+
+	if st := strings.TrimSpace(statusFilter); st != "" && !strings.EqualFold(st, "all") {
+		norm, ok := normalizePaymentStatus(st)
+		if !ok {
+			return nil, fmt.Errorf("%w: filter status transaksi tidak valid", ErrPaymentBadInput)
+		}
+		whereParts = append(whereParts, "t.status_pembayaran = ?")
+		params = append(params, norm)
+	}
+	if kw := strings.TrimSpace(search); kw != "" {
+		like := "%" + strings.ToLower(kw) + "%"
+		whereParts = append(whereParts, `(LOWER(u.username) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(t.metode_pembayaran) LIKE ? OR CAST(t.id_transaksi AS CHAR) LIKE ?)`)
+		params = append(params, like, like, like, like)
+	}
+
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("ProsesPembayaranController", "GetAllTransactions", "ERROR", "Koneksi database gagal: %v", err)
 		return nil, err
 	}
 
-	query := `SELECT t.id_transaksi, t.id_pengguna, u.username, u.email,
-              t.metode_pembayaran, t.status_pembayaran, t.jumlah_bayar, t.tanggal_transaksi
-              FROM transaksi t
-              JOIN pengguna u ON t.id_pengguna = u.id_pengguna
-              ORDER BY t.tanggal_transaksi DESC`
+	query := transaksiSelectCols
+	if len(whereParts) > 0 {
+		query += "WHERE " + strings.Join(whereParts, " AND ") + " "
+	}
+	query += `ORDER BY t.tanggal_transaksi DESC, t.id_transaksi DESC`
 
-	rows, err := conn.Query(query)
+	rows, err := conn.Query(query, params...)
 	if err != nil {
 		LogStatus("ProsesPembayaranController", "GetAllTransactions", "ERROR", "Gagal query semua transaksi: %v", err)
 		return nil, err
@@ -1472,12 +1986,16 @@ func (c *ProsesPembayaranController) GetAllTransactions() ([]TransaksiDTO, error
 
 	list := make([]TransaksiDTO, 0)
 	for rows.Next() {
-		var t TransaksiDTO
-		if err := rows.Scan(&t.IdTransaksi, &t.IdPengguna, &t.Username, &t.Email, &t.MetodePembayaran, &t.StatusPembayaran, &t.JumlahBayar, &t.TanggalTransaksi); err != nil {
+		t, err := scanTransaksiDTO(rows)
+		if err != nil {
 			LogStatus("ProsesPembayaranController", "GetAllTransactions", "ERROR", "Gagal scan transaksi: %v", err)
 			return nil, err
 		}
 		list = append(list, t)
+	}
+	if err := rows.Err(); err != nil {
+		LogStatus("ProsesPembayaranController", "GetAllTransactions", "ERROR", "Gagal membaca daftar transaksi: %v", err)
+		return nil, err
 	}
 	LogStatus("ProsesPembayaranController", "GetAllTransactions", "SUCCESS", "Admin berhasil mengambil %d seluruh transaksi", len(list))
 	return list, nil

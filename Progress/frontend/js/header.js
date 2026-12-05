@@ -34,6 +34,8 @@ const NAV_ICONS = {
     analytics: '<path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-6"/>',
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     submissions: '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/>',
+    verifyComic: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+    payment: '<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>',
     categories: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
     premium: '<path d="M3 18h18"/><path d="m5 15-2-8 5 4 4-6 4 6 5-4-2 8H5Z"/>',
     bookmark: '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/>'
@@ -147,6 +149,8 @@ export function header() {
                         ${isAdmin ? renderNavLink("manajemenKategori.html", "manajemen-kategori", currentPage, "categories", "Manajemen Kategori") : ""}
                         ${isAdmin ? renderNavLink("manajemenAnalisis.html", "manajemen-analisis", currentPage, "analytics", "Manajemen Analisis") : ""}
                         ${isAdmin ? renderNavLink("pengajuanCreator.html", "pengajuan-creator", currentPage, "submissions", "Pengajuan Creator") : ""}
+                        ${isAdmin ? renderNavLink("verifikasiKomik.html", "verifikasi-komik", currentPage, "verifyComic", "Verifikasi Komik") : ""}
+                        ${isAdmin ? renderNavLink("manajemenPembayaran.html", "manajemen-pembayaran", currentPage, "payment", "Manajemen Pembayaran") : ""}
                         ${(isReader || isCreator) ? renderNavLink("premium.html", "premium", currentPage, "premium", "Upgrade Premium") : ""}
                         ${(isReader || isCreator) ? renderNavLink("bookmark.html", "bookmark", currentPage, "bookmark", "Bookmark Saya") : ""}
                     </div>

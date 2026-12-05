@@ -134,7 +134,8 @@ func RecommendationsHttpHandler() http.HandlerFunc {
 			k.title, COALESCE(k.description, ''), COALESCE(CAST(k.studio AS CHAR), '-'),
 			k.rating, (SELECT COUNT(*) FROM bab b WHERE b.id_komik=k.id) AS total_bab
 			FROM komik k LEFT JOIN pengguna u ON u.id_pengguna=k.creatorID
-			WHERE (? <= 0 OR k.id NOT IN (
+			WHERE COALESCE(k.verification_status, 'Approved') = 'Approved'
+			AND (? <= 0 OR k.id NOT IN (
 				SELECT rb.id_komik FROM histori_baca hb
 				JOIN bab rb ON rb.id_bab=hb.id_bab WHERE hb.id_pengguna=?
 			))

@@ -63,29 +63,34 @@ function formatCurrencyIDR(num) {
     return `Rp${Math.round(Number(num) || 0).toLocaleString("id-ID")}`;
 }
 
-function getRevenueSimConfig(creatorId) {
-    const defaults = { rpm: 12000, bookmarkBonus: 250, sharePct: 70 };
-    try {
-        const raw = JSON.parse(localStorage.getItem(`comicid_creator_rev_sim_${creatorId}`) || "null");
-        if (!raw || typeof raw !== "object") return defaults;
-        return {
-            rpm: Math.max(0, Number(raw.rpm ?? defaults.rpm)),
-            bookmarkBonus: Math.max(0, Number(raw.bookmarkBonus ?? defaults.bookmarkBonus)),
-            sharePct: Math.min(100, Math.max(10, Number(raw.sharePct ?? defaults.sharePct)))
-        };
-    } catch {
-        return defaults;
+async function loadRevenueConfig(asOfDate) {
+    const response = await fetch(`${getApiBase()}/api/royalty/config?date=${encodeURIComponent(asOfDate)}`);
+    const json = await response.json();
+    if (!response.ok || !json.success || !json.data) {
+        throw new Error(json.message || "Tarif royalti tidak dapat dimuat.");
     }
-}
 
-function saveRevenueSimConfig(creatorId, cfg) {
-    localStorage.setItem(`comicid_creator_rev_sim_${creatorId}`, JSON.stringify(cfg));
+    const config = {
+        rpm: Number(json.data.rpm),
+        bookmarkBonus: Number(json.data.bookmark_bonus),
+        sharePct: Number(json.data.share_pct),
+        effectiveFrom: String(json.data.effective_from || "")
+    };
+    if (
+        !Number.isSafeInteger(config.rpm) || config.rpm < 0 ||
+        !Number.isSafeInteger(config.bookmarkBonus) || config.bookmarkBonus < 0 ||
+        !Number.isInteger(config.sharePct) || config.sharePct < 1 || config.sharePct > 100 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(config.effectiveFrom)
+    ) {
+        throw new Error("Konfigurasi tarif royalti dari server tidak valid.");
+    }
+    return config;
 }
 
 function computeRevenueProjection(data, simConfig) {
     const rpm = Math.max(0, Number(simConfig?.rpm) || 0);
     const bookmarkBonus = Math.max(0, Number(simConfig?.bookmarkBonus) || 0);
-    const shareRate = Math.min(1, Math.max(0.1, (Number(simConfig?.sharePct) || 70) / 100));
+    const shareRate = Math.min(1, Math.max(0.01, Number(simConfig?.sharePct) / 100));
 
     const perComic = data.comics.map(c => {
         const viewsGross = (c.views / 1000) * rpm;
@@ -898,10 +903,12 @@ function downloadCreatorCSV(data, username, simConfig) {
         ["Rata-rata Rating (Skala 5)", data.kpis.avgRating],
         ["Total Ulasan / Komentar", data.kpis.totalComments],
         ["Skor Kesehatan Karya", `${data.kpis.healthScore}/100`],
-        ["Estimasi Pendapatan Bersih Kreator (Simulasi)", formatCurrencyIDR(rev.totalNet)],
-        ["Simulasi RPM / 1.000 Views", formatCurrencyIDR(simConfig.rpm)],
-        ["Simulasi Bonus / Bookmark", formatCurrencyIDR(simConfig.bookmarkBonus)],
-        ["Simulasi Porsi Bagi Hasil Kreator", `${simConfig.sharePct}%`],
+        ["Estimasi Pendapatan Bersih Kreator", formatCurrencyIDR(rev.totalNet)],
+        ["Tarif RPM / 1.000 Views", formatCurrencyIDR(simConfig.rpm)],
+        ["Bonus per Bookmark", formatCurrencyIDR(simConfig.bookmarkBonus)],
+        ["Porsi Bagi Hasil Kreator", `${simConfig.sharePct}%`],
+        ["Tarif berlaku pada akhir periode", data.endDate],
+        ["Tarif mulai berlaku", simConfig.effectiveFrom],
         [],
         ["PERFORMA & ESTIMASI PENDAPATAN PER KOMIK", "Kategori", "Status", "Chapter", "Views", "Bookmark", "Ulasan", "Rating (5.0)", "Estimasi Pendapatan", "Rilis Terakhir"],
         ...rev.perComic.map(c => [
@@ -992,8 +999,9 @@ export function frontAnalisisKreator() {
         feedbackComicFilter: "all",
         feedbackRatingFilter: "all",
         feedbackSort: "newest",
-        revSim: getRevenueSimConfig(creatorId),
-        latestData: null
+        revSim: null,
+        latestData: null,
+        refreshSequence: 0
     };
 
     app.innerHTML = `
@@ -1154,7 +1162,7 @@ export function frontAnalisisKreator() {
             ? "Sehat"
             : (data.kpis.healthScore >= 55 ? "Perlu Optimasi" : "Butuh Tindakan");
 
-        const revProjection = computeRevenueProjection(data, state.revSim);
+        const revProjection = state.revSim ? computeRevenueProjection(data, state.revSim) : null;
 
         return `
             <div class="ca-kpi-grid">
@@ -1195,15 +1203,15 @@ export function frontAnalisisKreator() {
                     </div>
                 </article>
 
-                <article class="ca-kpi-card" style="cursor:pointer;" data-jump-tab="revenue" title="Klik untuk detail simulasi royalti">
+                <article class="ca-kpi-card" style="cursor:pointer;" data-jump-tab="revenue" title="Klik untuk rincian pendapatan royalti">
                     <div class="ca-kpi-icon" style="color:#22c55e;">${ICONS.revenue}</div>
                     <div class="ca-kpi-body">
                         <div class="ca-kpi-label">Estimasi Pendapatan Karya</div>
                         <div class="ca-kpi-val-row">
-                            <span class="ca-kpi-value">${escapeHTML(formatCurrencyIDR(revProjection.totalNet))}</span>
-                            <span class="ca-delta neutral">Simulasi</span>
+                            <span class="ca-kpi-value">${revProjection ? escapeHTML(formatCurrencyIDR(revProjection.totalNet)) : "—"}</span>
+                            <span class="ca-delta neutral">${revProjection ? "Estimasi" : "Tidak tersedia"}</span>
                         </div>
-                        <div class="ca-kpi-hint">Proyeksi royalti (${state.revSim.sharePct}% share) · Lihat rincian →</div>
+                        <div class="ca-kpi-hint">${revProjection ? `Estimasi royalti (${state.revSim.sharePct}% share) · Lihat rincian →` : "Konfigurasi tarif royalti belum tersedia"}</div>
                     </div>
                 </article>
 
@@ -1531,6 +1539,15 @@ export function frontAnalisisKreator() {
     }
 
     function renderRevenueTab(data) {
+        if (!state.revSim) {
+            return `
+                <div class="ca-empty-state">
+                    ${ICONS.info}
+                    <h3>Tarif Royalti Tidak Tersedia</h3>
+                    <p>Konfigurasi tarif dari server belum dapat dimuat. Coba muat ulang dashboard atau hubungi Admin.</p>
+                </div>
+            `;
+        }
         const rev = computeRevenueProjection(data, state.revSim);
         const maxBucketAmount = Math.max(...rev.revenueTrend.map(t => t.amount), 1);
 
@@ -1539,9 +1556,9 @@ export function frontAnalisisKreator() {
                 <div class="ca-rev-notice-body">
                     <span class="ca-rev-notice-icon">${ICONS.info}</span>
                     <div>
-                        <p class="ca-rev-notice-title">Mode Simulasi &amp; Proyeksi Royalti Kreator</p>
+                        <p class="ca-rev-notice-title">Pendapatan &amp; Royalti Kreator</p>
                         <p class="ca-rev-notice-desc">
-                            Nominal di bawah adalah <strong>proyeksi estimasi</strong> yang dihitung dari data riil Views, Bookmark, dan bonus kualitas Rating karya kamu. Pencairan royalti aktual akan terhubung otomatis saat modul payout backend aktif.
+                            Nilai pendapatan dihitung dari Views, Bookmark, dan Rating karya pada periode yang dipilih. Nilai ini merupakan estimasi menggunakan tarif yang berlaku pada ${escapeHTML(formatShortDate(state.endDate))}, efektif sejak ${escapeHTML(formatShortDate(state.revSim.effectiveFrom))}. Informasi pencairan aktual tersedia setelah modul payout diaktifkan.
                         </p>
                     </div>
                 </div>
@@ -1581,7 +1598,7 @@ export function frontAnalisisKreator() {
                             <span class="ca-kpi-value">${escapeHTML(formatCurrencyIDR(rev.avgPerComic))}</span>
                             <span class="ca-delta neutral">${rev.perComic.length} judul</span>
                         </div>
-                        <div class="ca-kpi-hint">Rata-rata estimasi kontribusi tiap judul komik</div>
+                        <div class="ca-kpi-hint">Rata-rata kontribusi pendapatan tiap judul komik</div>
                     </div>
                 </article>
             </div>
@@ -1590,11 +1607,11 @@ export function frontAnalisisKreator() {
                 <section class="ca-card">
                     <div class="ca-card-header">
                         <div>
-                            <h2 class="ca-card-title">Distribusi Proyeksi Pendapatan Periode</h2>
-                            <p class="ca-card-subtitle">Sebaran estimasi royalti pada periode ${escapeHTML(formatShortDate(data.startDate))} – ${escapeHTML(formatShortDate(data.endDate))}</p>
+                            <h2 class="ca-card-title">Distribusi Pendapatan Periode</h2>
+                            <p class="ca-card-subtitle">Estimasi royalti pada periode ${escapeHTML(formatShortDate(data.startDate))} – ${escapeHTML(formatShortDate(data.endDate))}</p>
                         </div>
                     </div>
-                    <div class="ca-bar-chart" role="img" aria-label="Grafik batang proyeksi pendapatan kreator">
+                    <div class="ca-bar-chart" role="img" aria-label="Grafik batang pendapatan kreator">
                         ${rev.revenueTrend.map(pt => {
                             const hPct = Math.max(8, Math.round((pt.amount / maxBucketAmount) * 100));
                             return `
@@ -1613,35 +1630,34 @@ export function frontAnalisisKreator() {
                 <section class="ca-card">
                     <div class="ca-card-header">
                         <div>
-                            <h2 class="ca-card-title">Simulator Parameter Royalti</h2>
-                            <p class="ca-card-subtitle">Sesuaikan tarif untuk menguji proyeksi pendapatan studionmu</p>
+                            <h2 class="ca-card-title">Parameter Royalti</h2>
+                            <p class="ca-card-subtitle">Tarif yang digunakan untuk menghitung pendapatan karya</p>
                         </div>
-                        <button type="button" id="ca-sim-reset" class="ca-btn ca-btn-sm">Reset Default</button>
                     </div>
 
                     <div class="ca-sim-grid" style="grid-template-columns:1fr;">
                         <div class="ca-sim-field">
                             <label for="ca-sim-rpm">Tarif Dasar per 1.000 Views (RPM)</label>
                             <div class="ca-sim-input-row">
-                                <input type="number" id="ca-sim-rpm" class="ca-sim-input" min="0" step="1000" value="${state.revSim.rpm}">
+                                <output id="ca-sim-rpm" class="ca-sim-value">${escapeHTML(formatCurrencyIDR(state.revSim.rpm))}</output>
                             </div>
-                            <span class="ca-sim-hint">Default: Rp12.000 / 1.000 views</span>
+                            <span class="ca-sim-hint">Tarif saat ini per 1.000 views</span>
                         </div>
 
                         <div class="ca-sim-field">
                             <label for="ca-sim-bookmark">Bonus Loyalitas per Bookmark (Rp)</label>
                             <div class="ca-sim-input-row">
-                                <input type="number" id="ca-sim-bookmark" class="ca-sim-input" min="0" step="50" value="${state.revSim.bookmarkBonus}">
+                                <output id="ca-sim-bookmark" class="ca-sim-value">${escapeHTML(formatCurrencyIDR(state.revSim.bookmarkBonus))}</output>
                             </div>
-                            <span class="ca-sim-hint">Default: Rp250 per pembaca yang menyimpan komik</span>
+                            <span class="ca-sim-hint">Bonus untuk setiap bookmark</span>
                         </div>
 
                         <div class="ca-sim-field">
                             <label for="ca-sim-share">Porsi Bagi Hasil Kreator (%)</label>
                             <div class="ca-sim-input-row">
-                                <input type="number" id="ca-sim-share" class="ca-sim-input" min="10" max="100" step="5" value="${state.revSim.sharePct}">
+                                <output id="ca-sim-share" class="ca-sim-value">${escapeHTML(`${state.revSim.sharePct}%`)}</output>
                             </div>
-                            <span class="ca-sim-hint">Skema standar 70% Kreator / 30% Platform</span>
+                            <span class="ca-sim-hint">Porsi kreator dari pendapatan royalti</span>
                         </div>
                     </div>
                 </section>
@@ -1927,30 +1943,6 @@ export function frontAnalisisKreator() {
             });
         });
 
-        const simRpm = document.getElementById("ca-sim-rpm");
-        const simBm = document.getElementById("ca-sim-bookmark");
-        const simShare = document.getElementById("ca-sim-share");
-        const applySimUpdate = () => {
-            if (!simRpm || !simBm || !simShare) return;
-            state.revSim = {
-                rpm: Math.max(0, Number(simRpm.value) || 0),
-                bookmarkBonus: Math.max(0, Number(simBm.value) || 0),
-                sharePct: Math.min(100, Math.max(10, Number(simShare.value) || 70))
-            };
-            saveRevenueSimConfig(creatorId, state.revSim);
-            renderBoard(state.latestData);
-        };
-        simRpm?.addEventListener("change", applySimUpdate);
-        simBm?.addEventListener("change", applySimUpdate);
-        simShare?.addEventListener("change", applySimUpdate);
-
-        document.getElementById("ca-sim-reset")?.addEventListener("click", () => {
-            state.revSim = { rpm: 12000, bookmarkBonus: 250, sharePct: 70 };
-            saveRevenueSimConfig(creatorId, state.revSim);
-            renderBoard(state.latestData);
-            showToast("Parameter simulasi royalti dikembalikan ke default.");
-        });
-
         bindChartTooltips();
     }
 
@@ -1969,22 +1961,36 @@ export function frontAnalisisKreator() {
     }
 
     async function refreshDashboard() {
+        const refreshSequence = ++state.refreshSequence;
         if (!state.startDate || !state.endDate || state.endDate < state.startDate) {
             showToast("Rentang tanggal tidak valid: tanggal akhir harus >= tanggal mulai.", "error");
             renderBoard({
                 empty: true,
                 reason: "Rentang tanggal tidak valid. Pastikan tanggal akhir tidak lebih awal dari tanggal mulai."
             });
-            return;
+            return false;
         }
 
-        const data = await loadCreatorDashboardData(
-            creatorId,
-            state.startDate,
-            state.endDate,
-            state.selectedComicId
-        );
-        renderBoard(data);
+        const [dataResult, configResult] = await Promise.allSettled([
+            loadCreatorDashboardData(creatorId, state.startDate, state.endDate, state.selectedComicId),
+            loadRevenueConfig(state.endDate)
+        ]);
+        if (refreshSequence !== state.refreshSequence) return false;
+
+        if (dataResult.status === "rejected") {
+            showToast(dataResult.reason?.message || "Gagal memuat data analisis kreator.", "error");
+            renderBoard({ empty: true, reason: "Data analisis gagal dimuat. Silakan coba lagi." });
+            return false;
+        }
+
+        if (configResult.status === "fulfilled") {
+            state.revSim = configResult.value;
+        } else {
+            state.revSim = null;
+            showToast(configResult.reason?.message || "Tarif royalti tidak dapat dimuat.", "error");
+        }
+        renderBoard(dataResult.value);
+        return configResult.status === "fulfilled";
     }
 
     function applyPreset(presetKey) {
@@ -2029,9 +2035,9 @@ export function frontAnalisisKreator() {
         refreshDashboard();
     });
 
-    document.getElementById("ca-refresh-btn").addEventListener("click", () => {
-        refreshDashboard();
-        showToast("Data analisis kreator diperbarui.");
+    document.getElementById("ca-refresh-btn").addEventListener("click", async () => {
+        const refreshed = await refreshDashboard();
+        if (refreshed) showToast("Data analisis kreator diperbarui.");
     });
 
     document.querySelectorAll(".ca-tab-btn").forEach(btn => {
@@ -2050,6 +2056,10 @@ export function frontAnalisisKreator() {
             exportMenu.classList.remove("open");
             if (!state.latestData || state.latestData.empty || state.latestData.noComics) {
                 showToast("Belum ada data analisis untuk diekspor.", "error");
+                return;
+            }
+            if (!state.revSim) {
+                showToast("Ekspor belum tersedia karena konfigurasi royalti gagal dimuat.", "error");
                 return;
             }
             if (item.dataset.export === "pdf") {

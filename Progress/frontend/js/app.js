@@ -4,6 +4,8 @@ import { frontLogin } from "./login.js";
 import { frontProfile } from "./profile.js";
 import { frontUpgradeCreator } from "./upgradeCreator.js";
 import { frontPengajuanCreator } from "./pengajuanCreator.js";
+import { frontVerifikasiKomik } from "./verifikasiKomik.js";
+import { frontManajemenPembayaran } from "./manajemenPembayaran.js";
 import { frontManajemenDataKomik } from "./manajemenDataKomik.js";
 import { frontManajemenUser } from "./manajemenUser.js";
 import { frontManajemenAnalisis } from "./manajemenAnalisis.js";
@@ -61,6 +63,12 @@ document.addEventListener("DOMContentLoaded", () => {
             break;
         case "pengajuan-creator":
             frontPengajuanCreator();
+            break;
+        case "verifikasi-komik":
+            frontVerifikasiKomik();
+            break;
+        case "manajemen-pembayaran":
+            frontManajemenPembayaran();
             break;
         case "manajemen-user":
             frontManajemenUser();

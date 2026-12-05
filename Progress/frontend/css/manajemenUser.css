@@ -9,7 +9,7 @@
 .um-container {
     background: var(--surface);
     border: 2px solid var(--line);
-    border-radius: 20px;
+    border-radius: 0;
     padding: 1.5rem 1.75rem 2rem;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
     position: relative;
@@ -89,7 +89,7 @@
 .um-search-input {
     width: 100%;
     padding: 0.5rem 0.85rem 0.5rem 2.2rem;
-    border-radius: 8px;
+    border-radius: 0;
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text);
@@ -158,7 +158,7 @@
 
 .um-select {
     padding: 0.5rem 2rem 0.5rem 0.85rem;
-    border-radius: 8px;
+    border-radius: 0;
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text);
@@ -178,7 +178,7 @@
     justify-content: center;
     width: 36px;
     height: 36px;
-    border-radius: 8px;
+    border-radius: 0;
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text);
@@ -201,7 +201,7 @@
     align-items: center;
     gap: 0.4rem;
     padding: 0.5rem 1.15rem;
-    border-radius: 9999px;
+    border-radius: 0;
     background: var(--text);
     color: var(--bg);
     border: 1.5px solid var(--text);
@@ -220,7 +220,7 @@
 .um-table-container {
     width: 100%;
     overflow-x: auto;
-    border-radius: 12px;
+    border-radius: 0;
     border: 1px solid var(--line);
     margin-bottom: 1.5rem;
 }
@@ -339,7 +339,7 @@
 .um-badge {
     display: inline-block;
     padding: 0.2rem 0.75rem;
-    border-radius: 6px;
+    border-radius: 0;
     font-size: 0.78rem;
     font-weight: 600;
     text-align: center;
@@ -386,7 +386,7 @@
     color: var(--muted);
     cursor: pointer;
     padding: 4px 8px;
-    border-radius: 6px;
+    border-radius: 0;
     line-height: 1;
     transition: color 0.15s, background 0.15s;
 }
@@ -402,7 +402,7 @@
     top: calc(100% + 4px);
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: 0;
     box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
     z-index: 50;
     min-width: 120px;
@@ -495,7 +495,7 @@
 
 .um-select-rows {
     padding: 0.35rem 1.6rem 0.35rem 0.6rem;
-    border-radius: 6px;
+    border-radius: 0;
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text);
@@ -509,7 +509,7 @@
     bottom: 24px;
     right: 24px;
     padding: 0.85rem 1.25rem;
-    border-radius: 10px;
+    border-radius: 0;
     font-size: 0.9rem;
     font-weight: 600;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
@@ -551,7 +551,7 @@
 .um-modal {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 16px;
+    border-radius: 0;
     width: 100%;
     max-width: 480px;
     padding: 1.75rem;
@@ -593,7 +593,7 @@
 .um-form-select {
     width: 100%;
     padding: 0.6rem 0.85rem;
-    border-radius: 8px;
+    border-radius: 0;
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text);
@@ -624,7 +624,7 @@
 
 .um-btn-cancel {
     padding: 0.55rem 1.1rem;
-    border-radius: 8px;
+    border-radius: 0;
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text);
@@ -634,7 +634,7 @@
 
 .um-btn-submit {
     padding: 0.55rem 1.25rem;
-    border-radius: 8px;
+    border-radius: 0;
     background: var(--accent);
     border: none;
     color: #fff;
@@ -648,7 +648,7 @@
 
 .um-btn-danger {
     padding: 0.55rem 1.25rem;
-    border-radius: 8px;
+    border-radius: 0;
     background: #ef4444;
     border: none;
     color: #fff;
@@ -669,7 +669,7 @@
     background: var(--surface);
     border: 1.5px solid var(--accent);
     padding: 0.75rem 1.4rem;
-    border-radius: 9999px;
+    border-radius: 0;
     box-shadow: 0 12px 35px rgba(0, 0, 0, 0.4);
     display: flex;
     align-items: center;
@@ -699,7 +699,7 @@
     background: var(--accent);
     color: #fff;
     padding: 2px 8px;
-    border-radius: 10px;
+    border-radius: 0;
     font-size: 0.8rem;
 }
 
@@ -711,7 +711,7 @@
 
 .um-bulk-btn {
     padding: 0.45rem 0.95rem;
-    border-radius: 9999px;
+    border-radius: 0;
     font-size: 0.82rem;
     font-weight: 600;
     cursor: pointer;
@@ -748,7 +748,7 @@
     background: rgba(34, 197, 94, 0.15);
     border: 1px solid rgba(34, 197, 94, 0.3);
     padding: 1px 6px;
-    border-radius: 6px;
+    border-radius: 0;
     margin-left: 0.4rem;
     vertical-align: middle;
 }
@@ -783,7 +783,7 @@
     top: calc(100% + 6px);
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 0;
     box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
     z-index: 60;
     min-width: 170px;
@@ -807,7 +807,7 @@
 
 .um-pwd-btn {
     padding: 0.55rem 0.85rem;
-    border-radius: 8px;
+    border-radius: 0;
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text);
@@ -864,7 +864,7 @@
 .um-stat-box {
     background: var(--surface-2);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 0;
     padding: 0.75rem 0.5rem;
     text-align: center;
 }
@@ -885,7 +885,7 @@
 .um-detail-info-list {
     background: var(--surface-2);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 0;
     padding: 0.85rem 1rem;
     margin-bottom: 1rem;
     font-size: 0.85rem;

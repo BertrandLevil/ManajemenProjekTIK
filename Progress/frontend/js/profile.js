@@ -8,6 +8,7 @@ const API_BASE =
 const DEFAULT_AVATAR = "../assets/coverComic/default-avatar.png";
 
 const ICONS = {
+    arrowLeft: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`,
     bookmark: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/></svg>`,
     clock: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
     book: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>`,
@@ -15,6 +16,8 @@ const ICONS = {
     crown: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18"/><path d="m5 15-2-8 5 4 4-6 4 6 5-4-2 8H5Z"/></svg>`,
     star: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L4.8 8.2l5-.7L12 3Z"/></svg>`,
     users: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+    shieldCheck: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
+    wallet: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>`,
     camera: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`,
     trash: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
     logout: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`
@@ -78,7 +81,9 @@ export function frontProfile() {
             { href: "manajemenUser.html", icon: ICONS.users, label: "Manajemen User" },
             { href: "manajemenKategori.html", icon: ICONS.book, label: "Manajemen Kategori" },
             { href: "manajemenAnalisis.html", icon: ICONS.chart, label: "Manajemen Analisis" },
-            { href: "pengajuanCreator.html", icon: ICONS.star, label: "Pengajuan Creator" }
+            { href: "pengajuanCreator.html", icon: ICONS.star, label: "Pengajuan Creator" },
+            { href: "verifikasiKomik.html", icon: ICONS.shieldCheck, label: "Verifikasi Komik" },
+            { href: "manajemenPembayaran.html", icon: ICONS.wallet, label: "Manajemen Pembayaran" }
         ] : []),
         ...(isReader ? [
             { href: "upgradeCreator.html", icon: ICONS.star, label: "Ajukan Upgrade Creator" }
@@ -95,7 +100,7 @@ export function frontProfile() {
             <section class="pf-container">
                 <div class="pf-banner">
                     <a class="pf-banner-back" href="home.html">
-                        &larr; Kembali ke Beranda
+                        ${ICONS.arrowLeft} Kembali ke Beranda
                     </a>
 
                     <div class="pf-banner-actions">
@@ -126,10 +131,7 @@ export function frontProfile() {
                         <div class="pf-identity-info">
                             <div class="pf-name-row">
                                 <h1 id="pf-display-name">${escapeHTML(initialUsername)}</h1>
-                                <div class="pf-badges">
-                                    <span class="pf-badge pf-badge-role" id="pf-role-badge">${escapeHTML(role)}</span>
-                                    <span class="pf-badge" id="pf-membership-badge">Reguler</span>
-                                </div>
+                                <div class="pf-badge-showcase" id="pf-badge-showcase" aria-label="Lencana akun" hidden></div>
                             </div>
                             <p class="pf-email" id="pf-display-email">${escapeHTML(email || "Memuat email...")}</p>
                         </div>
@@ -277,6 +279,25 @@ export function frontProfile() {
                             </form>
                         </section>
 
+                        ${!isAdmin ? `
+                            <section class="pf-panel">
+                                <div class="pf-panel-header pf-tx-header">
+                                    <div>
+                                        <p class="pf-panel-eyebrow">PEMBAYARAN &amp; PREMIUM</p>
+                                        <h2>Riwayat Transaksi</h2>
+                                        <p>Pantau status pengajuan langganan Premium Anda.</p>
+                                    </div>
+                                    <a href="premium.html" class="pf-btn pf-btn-primary">
+                                        ${ICONS.crown}
+                                        <span>Kelola Premium</span>
+                                    </a>
+                                </div>
+                                <div id="pf-tx-list" class="pf-tx-list">
+                                    <p class="pf-photo-hint">Memuat riwayat transaksi...</p>
+                                </div>
+                            </section>
+                        ` : ""}
+
                         <section class="pf-panel pf-danger-panel">
                             <div class="pf-panel-header">
                                 <p class="pf-panel-eyebrow">SESI AKUN</p>
@@ -303,8 +324,7 @@ export function frontProfile() {
     const emailDisplayInput = document.getElementById("profile-email-display");
     const displayNameEl = document.getElementById("pf-display-name");
     const displayEmailEl = document.getElementById("pf-display-email");
-    const roleBadgeEl = document.getElementById("pf-role-badge");
-    const membershipBadgeEl = document.getElementById("pf-membership-badge");
+    const badgeShowcaseEl = document.getElementById("pf-badge-showcase");
     const saveButton = document.getElementById("profile-save");
     const photoInput = document.getElementById("profile-photo-input");
     const preview = document.getElementById("profile-preview");
@@ -369,6 +389,60 @@ export function frontProfile() {
         return data;
     }
 
+    function renderBadgeShowcase(currentRole, isPremium) {
+        if (!badgeShowcaseEl) return;
+
+        const earnedBadges = [];
+        if (currentRole === "Admin") {
+            earnedBadges.push({
+                src: "../assets/badge/ADMIN%20BADGE.png",
+                label: "Admin",
+                title: "Lencana Administrator ComicID",
+                variant: "admin"
+            });
+        } else if (currentRole === "Kreator") {
+            earnedBadges.push({
+                src: "../assets/badge/CREATOR%20BADGE.png",
+                label: "Kreator",
+                title: "Lencana Kreator Terverifikasi",
+                variant: "creator"
+            });
+        }
+
+        if (isPremium) {
+            earnedBadges.push({
+                src: "../assets/badge/PREMIUM%20BADGE.png",
+                label: "Premium",
+                title: "Lencana Keanggotaan Premium",
+                variant: "premium"
+            });
+        }
+
+        if (earnedBadges.length === 0) {
+            badgeShowcaseEl.innerHTML = "";
+            badgeShowcaseEl.hidden = true;
+            return;
+        }
+
+        badgeShowcaseEl.hidden = false;
+        badgeShowcaseEl.innerHTML = `
+            <div class="pf-showcase-list">
+                ${earnedBadges.map(badge => `
+                    <div class="pf-showcase-item pf-showcase-${badge.variant}" title="${escapeHTML(badge.title)}">
+                        <img
+                            class="pf-showcase-img"
+                            src="${badge.src}"
+                            alt="Lencana ${escapeHTML(badge.label)}"
+                        >
+                        <span class="pf-showcase-label">${escapeHTML(badge.label)}</span>
+                    </div>
+                `).join("")}
+            </div>
+        `;
+    }
+
+    renderBadgeShowcase(role, false);
+
     async function loadUserProfile() {
         try {
             const data = await getJSON(`${API_BASE}/api/user/profile?id=${userId}`);
@@ -389,13 +463,7 @@ export function frontProfile() {
                 emailDisplayInput.value = userEmail;
                 displayEmailEl.textContent = userEmail;
             }
-            if (userRole) {
-                roleBadgeEl.textContent = userRole;
-            }
-            if (membershipBadgeEl) {
-                membershipBadgeEl.textContent = isPremium ? "Premium" : "Reguler";
-                membershipBadgeEl.classList.toggle("pf-badge-premium", isPremium);
-            }
+            renderBadgeShowcase(userRole, isPremium);
 
             syncUsernameDisplay(username);
 
@@ -453,6 +521,38 @@ export function frontProfile() {
                 comicsEl.textContent = mine.length;
             } catch {
                 comicsEl.textContent = "0";
+            }
+        }
+
+        if (!isAdmin) {
+            const txListEl = document.getElementById("pf-tx-list");
+            if (txListEl) {
+                try {
+                    const txRes = await getJSON(`${API_BASE}/api/payment/history?user_id=${userId}`);
+                    const txs = Array.isArray(txRes.data) ? txRes.data.slice(0, 5) : [];
+                    if (txs.length === 0) {
+                        txListEl.innerHTML = `<p class="pf-photo-hint">Belum ada transaksi pembayaran pada akun ini.</p>`;
+                    } else {
+                        txListEl.innerHTML = txs.map(tx => {
+                            const status = String(tx.status || "Menunggu");
+                            const norm = status.toLowerCase();
+                            const cls = norm === "berhasil" ? "is-success" : norm === "gagal" ? "is-failed" : "is-pending";
+                            const amount = `Rp${Math.round(Number(tx.amount) || 0).toLocaleString("id-ID")}`;
+                            return `
+                                <div class="pf-tx-item">
+                                    <div>
+                                        <strong>#${escapeHTML(tx.id)} &bull; ${escapeHTML(tx.method || "-")}</strong>
+                                        <div class="pf-photo-hint">${escapeHTML(tx.date || "-")} &bull; ${amount}</div>
+                                        ${tx.admin_note ? `<div class="pf-tx-note">Catatan: ${escapeHTML(tx.admin_note)}</div>` : ""}
+                                    </div>
+                                    <span class="pf-tx-badge ${cls}">${escapeHTML(status)}</span>
+                                </div>
+                            `;
+                        }).join("");
+                    }
+                } catch {
+                    txListEl.innerHTML = `<p class="pf-photo-hint">Gagal memuat riwayat transaksi.</p>`;
+                }
             }
         }
     }

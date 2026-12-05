@@ -238,7 +238,7 @@ async function loadDashboardData(startDate, endDate) {
         return !dt || (dt >= startDate && dt <= endDate);
     });
     const periodTransactions = transactionsList.filter(t => {
-        const dt = String(t.tanggal_transaksi || "").slice(0, 10);
+        const dt = String(t.date || t.tanggal_transaksi || "").slice(0, 10);
         return dt >= startDate && dt <= endDate;
     });
 
@@ -284,7 +284,7 @@ async function loadDashboardData(startDate, endDate) {
     const reviewCountsByBucket = new Array(datePoints.length).fill(0);
 
     periodTransactions.forEach(t => {
-        const dt = String(t.tanggal_transaksi || "").slice(0, 10);
+        const dt = String(t.date || t.tanggal_transaksi || "").slice(0, 10);
         const idx = findNearestBucketIndex(dt, datePoints);
         txCountsByBucket[idx] += 1;
     });
@@ -338,9 +338,10 @@ async function loadDashboardData(startDate, endDate) {
         .slice(0, 5);
 
     const ratingDist = buildRatingDistribution(periodReviews, avgComicRating);
-    const pendingTx = periodTransactions.filter(t => String(t.status_pembayaran).toLowerCase() === "menunggu").length;
-    const successTx = periodTransactions.filter(t => String(t.status_pembayaran).toLowerCase() === "berhasil").length;
-    const failedTx = periodTransactions.filter(t => String(t.status_pembayaran).toLowerCase() === "gagal").length;
+    const getTxStatus = t => String(t.status || t.status_pembayaran || "").toLowerCase();
+    const pendingTx = periodTransactions.filter(t => getTxStatus(t) === "menunggu").length;
+    const successTx = periodTransactions.filter(t => getTxStatus(t) === "berhasil").length;
+    const failedTx = periodTransactions.filter(t => getTxStatus(t) === "gagal").length;
 
     return {
         empty: false,
@@ -800,7 +801,7 @@ export function frontManajemenAnalisis() {
                         <div class="an-tx-status-card">
                             <div class="an-tx-status-head">
                                 <span class="an-breakdown-label">Status Transaksi</span>
-                                <span class="an-tx-total-pill">${txSum} Total</span>
+                                <a href="manajemenPembayaran.html" class="an-tx-total-pill" style="text-decoration:none;" title="Kelola transaksi di panel Manajemen Pembayaran">${txSum} Total &rsaquo;</a>
                             </div>
                             <div class="an-tx-status-grid">
                                 <div class="an-tx-stat is-success">

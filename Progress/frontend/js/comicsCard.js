@@ -66,13 +66,13 @@ export function comicCard(comic, rankLabel = "") {
                     </span>
                 </div>
 
-                <a href="reader.html?id=${comic.id}&ep=${comic.chapter}"
+                <a href="${Number(comic.chapter) > 0 ? `reader.html?id=${comic.id}&ep=${comic.chapter}` : `comic.html?id=${comic.id}`}"
                     class="comic-chapter">
                     <svg class="comic-meta-icon" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5v-12Z"></path>
                         <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h6"></path>
                     </svg>
-                    <span>Chapter ${comic.chapter}</span>
+                    <span>${Number(comic.chapter) > 0 ? `Chapter ${comic.chapter}` : "Belum ada chapter"}</span>
                 </a>
             </div>
         </article>

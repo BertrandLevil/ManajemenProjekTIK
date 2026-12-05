@@ -1307,6 +1307,122 @@
     background: var(--accent-strong, #6d28d9);
 }
 
+/* Verification Status Badges & Feedback (Creator Studio) */
+.mk-verif-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.mk-verif-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.52rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+    line-height: 1.2;
+}
+
+.mk-verif-badge.mk-verif-approved {
+    color: #22c55e;
+    background: rgba(34, 197, 94, 0.12);
+    border-color: rgba(34, 197, 94, 0.35);
+}
+
+.mk-verif-badge.mk-verif-pending {
+    color: #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.35);
+}
+
+.mk-verif-badge.mk-verif-rejected {
+    color: #ef4444;
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.38);
+}
+
+.mk-verif-date {
+    font-size: 0.7rem;
+    color: var(--muted);
+}
+
+.mk-verif-feedback {
+    padding: 0.48rem 0.65rem;
+    margin: 0.4rem 0 0.55rem;
+    font-size: 0.76rem;
+    line-height: 1.4;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+}
+
+.mk-verif-feedback.is-rejected {
+    border-color: rgba(239, 68, 68, 0.42);
+    background: rgba(239, 68, 68, 0.09);
+    color: #fca5a5;
+}
+
+.mk-verif-feedback.is-rejected strong {
+    display: block;
+    color: #ef4444;
+    margin-bottom: 0.15rem;
+}
+
+.mk-verif-feedback.is-pending {
+    border-color: rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.08);
+    color: #fbbf24;
+}
+
+.mk-table-verif-note {
+    margin-top: 0.25rem;
+    font-size: 0.72rem;
+    color: #fca5a5;
+    max-width: 220px;
+    line-height: 1.35;
+}
+
+.mk-btn-resubmit {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #f59e0b;
+}
+
+.mk-btn-resubmit:hover {
+    background: rgba(245, 158, 11, 0.24);
+    border-color: #f59e0b;
+}
+
+.mk-form-verif-banner {
+    padding: 0.72rem 0.9rem;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    border: 1px solid var(--line);
+    margin-bottom: 0.4rem;
+}
+
+.mk-form-verif-banner.is-info {
+    background: rgba(139, 92, 246, 0.1);
+    border-color: rgba(139, 92, 246, 0.35);
+    color: var(--text);
+}
+
+.mk-form-verif-banner.is-pending {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: rgba(245, 158, 11, 0.38);
+    color: #fbbf24;
+}
+
+.mk-form-verif-banner.is-rejected {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.42);
+    color: #fca5a5;
+}
+
 /* Responsive */
 @media (max-width: 1024px) {
     .mk-kpi-grid {

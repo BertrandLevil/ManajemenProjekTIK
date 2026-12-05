@@ -16,7 +16,10 @@ const ICONS = {
     trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>`,
     eye: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`,
     pen: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`,
-    lock: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`
+    lock: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`,
+    shieldCheck: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
+    clockSm: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+    alertSm: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`
 };
 
 const GENRE_SUGGESTIONS = [
@@ -45,6 +48,32 @@ function getApiBase() {
     if (window.location.protocol === "file:") return "http://localhost:8080";
     if (window.location.port && window.location.port !== "8080") return "http://localhost:8080";
     return "";
+}
+
+function resolveAssetUrl(path) {
+    const raw = String(path || "").trim();
+    if (!raw) return "";
+    if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
+    if (raw.startsWith("/storage/")) return `${getApiBase()}${raw}`;
+    return raw;
+}
+
+function normalizeVerificationStatus(raw) {
+    const val = String(raw || "Pending").toLowerCase().trim();
+    if (val === "approved") return "Approved";
+    if (val === "rejected") return "Rejected";
+    return "Pending";
+}
+
+function getVerificationMeta(status) {
+    const norm = normalizeVerificationStatus(status);
+    if (norm === "Approved") {
+        return { key: "Approved", label: "Layak Tayang", cls: "mk-verif-approved", icon: ICONS.shieldCheck };
+    }
+    if (norm === "Rejected") {
+        return { key: "Rejected", label: "Ditolak / Revisi", cls: "mk-verif-rejected", icon: ICONS.alertSm };
+    }
+    return { key: "Pending", label: "Menunggu Verifikasi", cls: "mk-verif-pending", icon: ICONS.clockSm };
 }
 
 function showToast(message, type = "info") {
@@ -166,6 +195,7 @@ export function frontManajemenDataKomik() {
     let allChapters = [];
     let isLoading = true;
     let statusFilterValue = "all";
+    let verificationFilterValue = "all";
     let categoryFilterValue = "all";
     let sortValue = "newest";
     let viewMode = localStorage.getItem(VIEW_MODE_KEY) === "table" ? "table" : "grid";
@@ -295,6 +325,13 @@ export function frontManajemenDataKomik() {
                             <option value="Comic">Comic</option>
                         </select>
 
+                        <select id="comic-verification-filter" class="mk-select" aria-label="Filter status verifikasi">
+                            <option value="all">Semua Verifikasi</option>
+                            <option value="Pending">Menunggu Verifikasi</option>
+                            <option value="Approved">Layak Tayang</option>
+                            <option value="Rejected">Ditolak / Revisi</option>
+                        </select>
+
                         <select id="comic-sort" class="mk-select" aria-label="Urutkan komik">
                             <option value="newest">Urutkan: Terbaru</option>
                             <option value="title-asc">Judul (A–Z)</option>
@@ -356,6 +393,7 @@ export function frontManajemenDataKomik() {
 
                     <form id="comic-form">
                         <div class="comic-form-body">
+                            <div id="comic-verif-banner" class="mk-form-verif-banner" hidden></div>
                             <div class="comic-form-group">
                                 <label for="comic-title">Judul Komik</label>
                                 <input
@@ -567,6 +605,7 @@ export function frontManajemenDataKomik() {
     const comicContainer = document.getElementById("management-comic-container");
     const searchInput = document.getElementById("comic-search");
     const categoryFilter = document.getElementById("comic-category-filter");
+    const verificationFilter = document.getElementById("comic-verification-filter");
     const sortSelect = document.getElementById("comic-sort");
     const statusTabs = document.getElementById("status-tabs");
     const viewGridBtn = document.getElementById("view-grid-btn");
@@ -696,9 +735,14 @@ export function frontManajemenDataKomik() {
             rated.length > 0 ? `Dari ${rated.length} judul ber-rating` : "Belum ada penilaian";
 
         const activeCount = counts.new + counts.ongoing;
-        document.getElementById("active-status-stat").textContent = `${activeCount} Aktif`;
+        const verifCounts = myComics.reduce((acc, c) => {
+            const key = normalizeVerificationStatus(c.verificationStatus);
+            acc[key] = (acc[key] || 0) + 1;
+            return acc;
+        }, { Pending: 0, Approved: 0, Rejected: 0 });
+        document.getElementById("active-status-stat").textContent = `${verifCounts.Approved} Tayang`;
         document.getElementById("active-status-hint").textContent =
-            `${counts.new} New · ${counts.ongoing} On-going · ${counts.hiatus} Hiatus`;
+            `${verifCounts.Pending} Menunggu · ${verifCounts.Rejected} Ditolak · ${activeCount} Aktif`;
 
         document.getElementById("tab-count-all").textContent = counts.all;
         document.getElementById("tab-count-new").textContent = counts.new;
@@ -764,6 +808,8 @@ export function frontManajemenDataKomik() {
         document.getElementById("reset-filters-btn")?.addEventListener("click", () => {
             searchInput.value = "";
             categoryFilter.value = "all";
+            verificationFilterValue = "all";
+            if (verificationFilter) verificationFilter.value = "all";
             sortValue = "newest";
             sortSelect.value = "newest";
             setStatusTab("all");
@@ -819,6 +865,7 @@ export function frontManajemenDataKomik() {
                                 <th>Komik</th>
                                 <th>Format</th>
                                 <th>Status</th>
+                                <th>Verifikasi</th>
                                 <th>Genre</th>
                                 <th>Chapter</th>
                                 <th>Rating</th>
@@ -830,13 +877,16 @@ export function frontManajemenDataKomik() {
                                 const genres = Array.isArray(comic.genre) && comic.genre.length
                                     ? comic.genre.slice(0, 2).join(", ")
                                     : "-";
+                                const verif = getVerificationMeta(comic.verificationStatus);
+                                const verifNote = String(comic.verificationNote || "").trim();
+                                const coverSrc = resolveAssetUrl(comic.cover);
                                 return `
                                     <tr>
                                         <td>
                                             <div class="mk-table-comic">
                                                 <div class="mk-table-thumb">
-                                                    ${comic.cover
-                                                        ? `<img src="${escapeHTML(comic.cover)}" alt="" onerror="this.style.display='none'">`
+                                                    ${coverSrc
+                                                        ? `<img src="${escapeHTML(coverSrc)}" alt="" onerror="this.style.display='none'">`
                                                         : ICONS.book}
                                                 </div>
                                                 <div>
@@ -849,6 +899,14 @@ export function frontManajemenDataKomik() {
                                         </td>
                                         <td><span class="mk-badge mk-badge-category">${escapeHTML(comic.category || "-")}</span></td>
                                         <td><span class="mk-badge mk-badge-status ${getStatusBadgeClass(comic.status)}">${escapeHTML(comic.status)}</span></td>
+                                        <td>
+                                            <span class="mk-verif-badge ${verif.cls}" ${verifNote ? `title="${escapeHTML(verifNote)}"` : ""}>
+                                                ${verif.icon} ${verif.label}
+                                            </span>
+                                            ${verif.key === "Rejected" && verifNote
+                                                ? `<div class="mk-table-verif-note">${escapeHTML(verifNote)}</div>`
+                                                : ""}
+                                        </td>
                                         <td>${escapeHTML(genres)}</td>
                                         <td><strong>${Number(comic.chapter) || 0}</strong> ch</td>
                                         <td>
@@ -857,6 +915,11 @@ export function frontManajemenDataKomik() {
                                         </td>
                                         <td>
                                             <div class="mk-table-actions">
+                                                ${verif.key === "Rejected" ? `
+                                                    <button type="button" class="mk-btn mk-btn-sm mk-btn-resubmit" data-action="resubmit" data-comic-id="${escapeHTML(comic.id)}" title="Ajukan verifikasi ulang ke Admin">
+                                                        ${ICONS.refresh} Ajukan Ulang
+                                                    </button>
+                                                ` : ""}
                                                 <button type="button" class="mk-btn mk-btn-sm mk-btn-primary" data-action="chapter" data-comic-id="${escapeHTML(comic.id)}">
                                                     Chapter
                                                 </button>
@@ -887,11 +950,14 @@ export function frontManajemenDataKomik() {
                     const genreList = Array.isArray(comic.genre) ? comic.genre : parseList(comic.genre);
                     const visibleGenres = genreList.slice(0, 3);
                     const extraGenreCount = Math.max(0, genreList.length - 3);
+                    const verif = getVerificationMeta(comic.verificationStatus);
+                    const verifNote = String(comic.verificationNote || "").trim();
+                    const visualComic = { ...comic, cover: resolveAssetUrl(comic.cover) };
 
                     return `
                         <article class="mk-comic-card">
                             <div class="mk-comic-cover">
-                                ${renderCoverVisual(comic)}
+                                ${renderCoverVisual(visualComic)}
                                 <div class="mk-cover-badges">
                                     <span class="mk-badge mk-badge-category">${escapeHTML(comic.category || "Komik")}</span>
                                     <span class="mk-badge mk-badge-status ${getStatusBadgeClass(comic.status)}">${escapeHTML(comic.status)}</span>
@@ -899,10 +965,26 @@ export function frontManajemenDataKomik() {
                             </div>
 
                             <div class="mk-comic-body">
+                                <div class="mk-verif-row">
+                                    <span class="mk-verif-badge ${verif.cls}">${verif.icon} ${verif.label}</span>
+                                    ${comic.verifiedAt ? `<span class="mk-verif-date">${escapeHTML(comic.verifiedAt.slice(0, 10))}</span>` : ""}
+                                </div>
+
                                 <h3 class="mk-comic-title">
                                     <a href="comic.html?id=${encodeURIComponent(comic.id)}">${escapeHTML(comic.title)}</a>
                                 </h3>
                                 <p class="mk-comic-author">${escapeHTML(comic.author)}</p>
+
+                                ${verif.key === "Rejected" ? `
+                                    <div class="mk-verif-feedback is-rejected">
+                                        <strong>Catatan Revisi Admin:</strong>
+                                        <span>${escapeHTML(verifNote || "Periksa kembali kelengkapan cover, sinopsis, dan chapter.")}</span>
+                                    </div>
+                                ` : verif.key === "Pending" ? `
+                                    <div class="mk-verif-feedback is-pending">
+                                        <span>Menunggu peninjauan Admin sebelum tayang ke pembaca.</span>
+                                    </div>
+                                ` : ""}
 
                                 <div class="mk-genre-row">
                                     ${visibleGenres.length > 0
@@ -917,6 +999,16 @@ export function frontManajemenDataKomik() {
                                 </div>
 
                                 <div class="mk-card-actions">
+                                    ${verif.key === "Rejected" ? `
+                                        <button
+                                            type="button"
+                                            class="mk-btn mk-btn-resubmit mk-btn-sm"
+                                            data-action="resubmit"
+                                            data-comic-id="${escapeHTML(comic.id)}"
+                                        >
+                                            ${ICONS.refresh} Ajukan Verifikasi Ulang
+                                        </button>
+                                    ` : ""}
                                     <button
                                         type="button"
                                         class="mk-btn mk-btn-primary mk-btn-sm"
@@ -975,7 +1067,10 @@ export function frontManajemenDataKomik() {
             const cat = String(comic.category || "").toLowerCase();
             const matchesCategory = selectedCategory === "all" || cat === selectedCategory;
 
-            return matchesSearch && matchesStatus && matchesCategory;
+            const verifKey = normalizeVerificationStatus(comic.verificationStatus);
+            const matchesVerif = verificationFilterValue === "all" || verifKey === verificationFilterValue;
+
+            return matchesSearch && matchesStatus && matchesCategory && matchesVerif;
         });
 
         filtered.sort((a, b) => {
@@ -1040,6 +1135,85 @@ export function frontManajemenDataKomik() {
         }
     }
 
+    async function resubmitComic(comicId) {
+        comicId = Number(comicId);
+        const comic = myComics.find(item => Number(item.id) === comicId && Number(item.creatorId) === Number(creatorId));
+        if (!comic) {
+            showToast("Komik tidak ditemukan atau bukan milikmu.", "error");
+            return;
+        }
+
+        const confirmed = await showConfirmModal(
+            "Ajukan Verifikasi Ulang?",
+            `Pastikan kamu sudah memperbaiki catatan revisi Admin pada komik "${comic.title}".\n\nKomik akan masuk kembali ke antrean verifikasi Admin (Menunggu Verifikasi).`,
+            "Ajukan Ulang"
+        );
+        if (!confirmed) return;
+
+        try {
+            const payload = {
+                id: comic.id,
+                creator_id: creatorId,
+                id_kreator: creatorId,
+                title: comic.title,
+                author: comic.author || "",
+                description: comic.description || "",
+                studio: JSON.stringify(Array.isArray(comic.studio) ? comic.studio : parseList(comic.studio)),
+                category: comic.category || "Komik",
+                genre: JSON.stringify(Array.isArray(comic.genre) ? comic.genre : parseList(comic.genre)),
+                color: comic.color || "#8b5cf6",
+                status: comic.status || "On-going",
+                cover: comic.cover || "",
+                category_ids: resolveCategoryIds(comic.genre),
+                resubmit: true
+            };
+
+            const response = await fetch(`${apiBase}/api/comics/detail?id=${encodeURIComponent(comicId)}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+            const apiResult = await response.json();
+            if (!response.ok || !apiResult.success) {
+                throw new Error(apiResult.message || "Gagal mengajukan verifikasi ulang.");
+            }
+
+            await loadComics();
+            showToast(`Komik "${comic.title}" berhasil diajukan ulang untuk verifikasi Admin.`, "success");
+        } catch (error) {
+            console.error("Gagal mengajukan ulang komik:", error);
+            showToast("Gagal mengajukan ulang: " + error.message, "error");
+        }
+    }
+
+    function updateFormVerificationBanner(comic) {
+        const banner = document.getElementById("comic-verif-banner");
+        if (!banner) return;
+        if (!comic) {
+            banner.hidden = false;
+            banner.className = "mk-form-verif-banner is-info";
+            banner.innerHTML = `<strong>Info Verifikasi:</strong> Komik baru akan berstatus <em>Menunggu Verifikasi</em> dan otomatis tayang ke pembaca setelah disetujui Admin.`;
+            saveComicBtn.textContent = "Simpan & Ajukan Verifikasi";
+            return;
+        }
+        const verif = getVerificationMeta(comic.verificationStatus);
+        if (verif.key === "Rejected") {
+            banner.hidden = false;
+            banner.className = "mk-form-verif-banner is-rejected";
+            banner.innerHTML = `<strong>Ditolak Admin:</strong> ${escapeHTML(comic.verificationNote || "Periksa kembali kelengkapan komik.")}<br><small>Menyimpan perubahan akan otomatis mengajukan komik ini untuk verifikasi ulang.</small>`;
+            saveComicBtn.textContent = "Simpan & Ajukan Ulang";
+        } else if (verif.key === "Pending") {
+            banner.hidden = false;
+            banner.className = "mk-form-verif-banner is-pending";
+            banner.innerHTML = `<strong>Menunggu Verifikasi:</strong> Komik ini sedang dalam antrean peninjauan Admin.`;
+            saveComicBtn.textContent = "Simpan Perubahan";
+        } else {
+            banner.hidden = true;
+            banner.innerHTML = "";
+            saveComicBtn.textContent = "Simpan Perubahan";
+        }
+    }
+
     function openAddForm() {
         editingComicId = null;
         selectedCover = "";
@@ -1052,6 +1226,7 @@ export function frontManajemenDataKomik() {
         coverPreview.src = "";
         coverPreview.hidden = true;
         coverPlaceholder.hidden = false;
+        updateFormVerificationBanner(null);
         formOverlay.hidden = false;
     }
 
@@ -1079,8 +1254,9 @@ export function frontManajemenDataKomik() {
         colorInput.value = validColor;
         colorHexLabel.textContent = validColor;
 
-        if (selectedCover) {
-            coverPreview.src = selectedCover;
+        const resolvedCover = resolveAssetUrl(selectedCover);
+        if (resolvedCover) {
+            coverPreview.src = resolvedCover;
             coverPreview.hidden = false;
             coverPlaceholder.hidden = true;
         } else {
@@ -1089,6 +1265,7 @@ export function frontManajemenDataKomik() {
         }
 
         coverInput.value = "";
+        updateFormVerificationBanner(comic);
         formOverlay.hidden = false;
     }
 
@@ -1675,7 +1852,8 @@ export function frontManajemenDataKomik() {
             cover: comicData.cover,
             createdAt: comicData.createdAt,
             updatedAt: comicData.updatedAt,
-            category_ids: resolveCategoryIds(comicData.genre)
+            category_ids: resolveCategoryIds(comicData.genre),
+            resubmit: Boolean(isUpdate && normalizeVerificationStatus(existingComic?.verificationStatus) === "Rejected")
         };
 
         saveComicBtn.disabled = true;
@@ -1706,9 +1884,12 @@ export function frontManajemenDataKomik() {
             }
 
             await loadComics();
+            const wasRejected = Boolean(isUpdate && normalizeVerificationStatus(existingComic?.verificationStatus) === "Rejected");
             closeForm();
             showToast(
-                isUpdate ? "Komik berhasil diperbarui." : "Komik berhasil ditambahkan.",
+                isUpdate
+                    ? (wasRejected ? "Komik diperbarui dan diajukan ulang untuk verifikasi Admin." : "Komik berhasil diperbarui.")
+                    : "Komik berhasil ditambahkan dan masuk antrean verifikasi Admin.",
                 "success"
             );
         } catch (error) {
@@ -1758,10 +1939,17 @@ export function frontManajemenDataKomik() {
         if (button.dataset.action === "edit") openEditForm(comicId);
         if (button.dataset.action === "chapter") openChapterManager(comicId);
         if (button.dataset.action === "delete") deleteComic(comicId);
+        if (button.dataset.action === "resubmit") resubmitComic(comicId);
     });
 
     searchInput.addEventListener("input", filterComics);
     categoryFilter.addEventListener("change", filterComics);
+    if (verificationFilter) {
+        verificationFilter.addEventListener("change", () => {
+            verificationFilterValue = verificationFilter.value || "all";
+            filterComics();
+        });
+    }
     sortSelect.addEventListener("change", () => {
         sortValue = sortSelect.value;
         filterComics();
@@ -1805,6 +1993,10 @@ export function frontManajemenDataKomik() {
                 );
                 const apiGenres = parseStoredList(apiComic.categories)
                     .filter(item => !formatNames.has(String(item || "").trim().toLowerCase()));
+                const dtoGenres = parseStoredList(apiComic.genre);
+                const resolvedGenres = dtoGenres.length > 0
+                    ? dtoGenres
+                    : (apiGenres.length > 0 ? apiGenres : (Array.isArray(cached.genre) ? cached.genre : []));
 
                 return {
                     id,
@@ -1814,12 +2006,16 @@ export function frontManajemenDataKomik() {
                     studio: parseStoredList(apiComic.studio ?? apiComic.nama_studio),
                     category: apiComic.category || cached.category || "Komik",
                     status: apiComic.status || cached.status || "On-going",
-                    genre: apiGenres.length > 0 ? apiGenres : (Array.isArray(cached.genre) ? cached.genre : []),
+                    genre: resolvedGenres,
                     description: apiComic.deskripsi ?? apiComic.description ?? "",
                     cover: apiComic.cover || cached.cover || "",
                     color: apiComic.color || cached.color || "#8b5cf6",
                     chapter: Number(apiComic.total_chapters ?? 0),
-                    rating: Number(apiComic.rating_rata_rata ?? apiComic.rating ?? 0)
+                    rating: Number(apiComic.rating_rata_rata ?? apiComic.rating ?? 0),
+                    verificationStatus: normalizeVerificationStatus(apiComic.verification_status),
+                    verificationNote: apiComic.verification_note || "",
+                    verifiedByName: apiComic.verified_by_name || "",
+                    verifiedAt: apiComic.verified_at || ""
                 };
             });
 

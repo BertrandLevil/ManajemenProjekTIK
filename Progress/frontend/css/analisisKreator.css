@@ -1121,7 +1121,8 @@
     gap: 0.45rem;
 }
 
-.ca-sim-input {
+.ca-sim-value {
+    display: block;
     width: 100%;
     background: var(--surface-2);
     border: 1px solid var(--line);
@@ -1131,11 +1132,9 @@
     font-size: 0.9rem;
     font-weight: 700;
     font-family: inherit;
-    outline: none;
-}
-
-.ca-sim-input:focus {
-    border-color: var(--accent);
+    cursor: default;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 .ca-sim-hint {

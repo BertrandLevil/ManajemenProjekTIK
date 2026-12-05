@@ -10,15 +10,28 @@ type KategoriModel struct {
 }
 
 type KomikDTO struct {
-	IdKomik        int      `json:"id"`
-	IdKreator      int      `json:"creator_id"`
-	NamaKreator    string   `json:"creator_name"`
-	NamaKomik      string   `json:"title"`
-	Deskripsi      string   `json:"description"`
-	NamaStudio     string   `json:"studio"`
-	RatingRataRata float64  `json:"rating"`
-	TotalChapters  int      `json:"total_chapters"`
-	Categories     []string `json:"categories"`
+	IdKomik            int      `json:"id"`
+	IdKreator          int      `json:"creator_id"`
+	NamaKreator        string   `json:"creator_name"`
+	NamaKomik          string   `json:"title"`
+	Author             string   `json:"author"`
+	Deskripsi          string   `json:"description"`
+	NamaStudio         string   `json:"studio"`
+	Category           string   `json:"category"`
+	Genre              []string `json:"genre"`
+	Color              string   `json:"color"`
+	Status             string   `json:"status"`
+	Cover              string   `json:"cover"`
+	IsTrending         bool     `json:"is_trending"`
+	IsPopular          bool     `json:"is_popular"`
+	RatingRataRata     float64  `json:"rating"`
+	TotalChapters      int      `json:"total_chapters"`
+	Categories         []string `json:"categories"`
+	VerificationStatus string   `json:"verification_status"`
+	VerificationNote   string   `json:"verification_note"`
+	VerifiedBy         *int     `json:"verified_by,omitempty"`
+	VerifiedByName     string   `json:"verified_by_name,omitempty"`
+	VerifiedAt         string   `json:"verified_at,omitempty"`
 }
 
 type BabDTO struct {
@@ -72,10 +85,15 @@ type TransaksiDTO struct {
 	IdPengguna       int     `json:"user_id"`
 	Username         string  `json:"username"`
 	Email            string  `json:"email"`
+	IsPremium        bool    `json:"is_premium"`
 	MetodePembayaran string  `json:"method"`
 	StatusPembayaran string  `json:"status"`
 	JumlahBayar      float64 `json:"amount"`
 	TanggalTransaksi string  `json:"date"`
+	AdminNote        string  `json:"admin_note,omitempty"`
+	VerifiedBy       *int    `json:"verified_by,omitempty"`
+	VerifiedByName   string  `json:"verified_by_name,omitempty"`
+	VerifiedAt       string  `json:"verified_at,omitempty"`
 }
 
 type UserDTO struct {

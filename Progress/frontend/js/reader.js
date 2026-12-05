@@ -1,42 +1,8 @@
 import { comics as defaultComics } from "./data.js";
 import { header, setupSidebar } from "./header.js";
 import { frontReview } from "./review.js";
-
-function getAllComics() {
-    let savedComics = [];
-
-    try {
-        savedComics = JSON.parse(
-            localStorage.getItem("comicid_creator_comics") || "[]"
-        );
-
-        if (!Array.isArray(savedComics)) {
-            savedComics = [];
-        }
-    } catch (error) {
-        console.error("Gagal membaca komik kreator:", error);
-    }
-
-    const savedMap = new Map(
-        savedComics.map(comic => [Number(comic.id), comic])
-    );
-
-    const allComics = defaultComics.map(comic => {
-        return savedMap.get(Number(comic.id)) || { ...comic };
-    });
-
-    savedComics.forEach(savedComic => {
-        const alreadyExists = allComics.some(
-            comic => Number(comic.id) === Number(savedComic.id)
-        );
-
-        if (!alreadyExists) {
-            allComics.push(savedComic);
-        }
-    });
-
-    return allComics;
-}
+import { getApiBase, getAllComics, mapApiComicToLocal, normalizeVerificationStatus } from "./comicData.js";
+import { updateThemeButton } from "./theme.js";
 
 export async function frontReader() {
     const app = document.getElementById("app");
@@ -45,15 +11,46 @@ export async function frontReader() {
     const params = new URLSearchParams(window.location.search);
     const comicId = Number(params.get("id"));
     const chapterNumber = Number(params.get("ep"));
+    const apiBase = getApiBase();
 
-    const allComics = getAllComics();
+    const fallbackList = getAllComics({ includeUnverified: true });
+    let comic = fallbackList.find(item => Number(item.id) === comicId) || null;
 
-    const comic = allComics.find(
-        item => Number(item.id) === comicId
-    );
+    if (comicId > 0) {
+        try {
+            const res = await fetch(`${apiBase}/api/comics/detail?id=${encodeURIComponent(comicId)}`);
+            if (res.status === 404) {
+                comic = null;
+            } else if (res.ok) {
+                const json = await res.json();
+                if (json && json.success && json.data) {
+                    const defaultMatch = defaultComics.find(c => Number(c.id) === comicId) || {};
+                    comic = mapApiComicToLocal(json.data, comic || defaultMatch);
+                }
+            }
+        } catch (err) {
+            console.warn("Reader sync komik (offline fallback):", err);
+        }
+    }
 
     if (!comic || !Number.isInteger(chapterNumber) || chapterNumber < 1) {
         showError(app, "Komik atau nomor chapter tidak valid.");
+        updateThemeButton();
+        return;
+    }
+
+    const isLoggedIn = localStorage.getItem("comicid_logged_in") === "true";
+    const viewerRole = localStorage.getItem("comicid_logged_in_role");
+    const viewerId = Number(localStorage.getItem("comicid_user_id") || 0);
+    const verificationStatus = normalizeVerificationStatus(comic.verificationStatus);
+    const canPreviewUnverified = isLoggedIn && (
+        viewerRole === "Admin" ||
+        (viewerRole === "Kreator" && Number(comic.creatorId) === viewerId)
+    );
+
+    if (verificationStatus !== "Approved" && !canPreviewUnverified) {
+        showError(app, "Komik ini belum lulus verifikasi kelayakan oleh Admin atau sedang dalam revisi kreator.");
+        updateThemeButton();
         return;
     }
 
@@ -78,7 +75,7 @@ export async function frontReader() {
         } else {
             try {
                 const response = await fetch(
-                    `/api/chapters?comic_id=${comicId}`
+                    `${apiBase}/api/chapters?comic_id=${comicId}`
                 );
 
                 if (response.ok) {
@@ -152,6 +149,11 @@ export async function frontReader() {
                 <section class="reader-heading">
                     <h1>${comic.title}</h1>
                     <h2>Chapter ${chapterNumber}</h2>
+                    ${verificationStatus !== "Approved" ? `
+                        <p style="margin:0.4rem 0 0; font-size:0.82rem; color:#f59e0b; font-weight:600;">
+                            Mode Pratinjau (${verificationStatus === "Rejected" ? "Ditolak / Perlu Revisi" : "Menunggu Verifikasi Admin"})
+                        </p>
+                    ` : ""}
                 </section>
 
                 ${createNavigation(
@@ -208,8 +210,7 @@ export async function frontReader() {
                 await renderChapterImages(chapterId);
 
                 const userId = parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
-                if (userId > 0) {
-                    const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
+                if (userId > 0 && verificationStatus === "Approved") {
                     fetch(`${apiBase}/api/history`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
@@ -386,8 +387,9 @@ async function renderChapterImages(chapterId) {
 
     if (!container) return;
 
+    const apiBase = getApiBase();
     const response = await fetch(
-        `/api/chapter-pages?chapter_id=${chapterId}`
+        `${apiBase}/api/chapter-pages?chapter_id=${chapterId}`
     );
 
     if (!response.ok) {
@@ -469,7 +471,7 @@ function normalizeImageUrl(filePath) {
 
     path = path.replace(/^\/+/, "");
 
-    return "/storage/" +
+    return `${getApiBase()}/storage/` +
         path.split("/").map(segment => encodeURIComponent(segment)).join("/");
 }
 

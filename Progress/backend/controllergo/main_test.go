@@ -357,6 +357,13 @@ func TestControllerStatusSuite(t *testing.T) {
 		rec := httptest.NewRecorder()
 		ComicsHttpHandler(komikCtrl)(rec, req)
 		a.Assert(rec.Code == http.StatusCreated || rec.Code == http.StatusBadRequest || rec.Code == http.StatusInternalServerError, "buat komik")
+		if rec.Code == http.StatusCreated {
+			var res map[string]interface{}
+			_ = json.Unmarshal(rec.Body.Bytes(), &res)
+			if idFloat, ok := res["id"].(float64); ok && idFloat > 0 {
+				_, _ = komikCtrl.DeleteKomik(int(idFloat))
+			}
+		}
 	})
 
 	tracker.Run("pembuatan komik menolak judul komik yang kosong", func(a *AssertionTracker) {
@@ -388,6 +395,96 @@ func TestControllerStatusSuite(t *testing.T) {
 		rec := httptest.NewRecorder()
 		ComicsVerifyHttpHandler(komikCtrl)(rec, req)
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusForbidden || rec.Code == http.StatusBadRequest || rec.Code == http.StatusInternalServerError, "verifikasi komik")
+	})
+
+	tracker.Run("verifikasi komik menolak metode selain post dan input tidak lengkap", func(a *AssertionTracker) {
+		reqGet := httptest.NewRequest(http.MethodGet, "/api/comics/verify", nil)
+		recGet := httptest.NewRecorder()
+		ComicsVerifyHttpHandler(komikCtrl)(recGet, reqGet)
+		a.AssertEqual(http.StatusMethodNotAllowed, recGet.Code, "status 405")
+
+		reqBad := httptest.NewRequest(http.MethodPost, "/api/comics/verify", bytes.NewBufferString(`{"comic_id":0,"admin_id":1}`))
+		recBad := httptest.NewRecorder()
+		ComicsVerifyHttpHandler(komikCtrl)(recBad, reqBad)
+		a.AssertEqual(http.StatusBadRequest, recBad.Code, "comic_id tidak valid ditolak")
+	})
+
+	tracker.Run("verifikasi komik menolak penolakan tanpa alasan serta status tidak valid", func(a *AssertionTracker) {
+		reqNoNote := httptest.NewRequest(http.MethodPost, "/api/comics/verify", bytes.NewBufferString(`{"comic_id":1,"admin_id":1,"verification_status":"Rejected","verification_note":""}`))
+		recNoNote := httptest.NewRecorder()
+		ComicsVerifyHttpHandler(komikCtrl)(recNoNote, reqNoNote)
+		a.AssertEqual(http.StatusBadRequest, recNoNote.Code, "tolak tanpa catatan wajib 400")
+
+		reqInvalid := httptest.NewRequest(http.MethodPost, "/api/comics/verify", bytes.NewBufferString(`{"comic_id":1,"admin_id":1,"verification_status":"Unknown"}`))
+		recInvalid := httptest.NewRecorder()
+		ComicsVerifyHttpHandler(komikCtrl)(recInvalid, reqInvalid)
+		a.AssertEqual(http.StatusBadRequest, recInvalid.Code, "status verifikasi tidak valid 400")
+	})
+
+	tracker.Run("siklus verifikasi komik baru pending ditolak lalu diajukan ulang hingga disetujui", func(a *AssertionTracker) {
+		conn, err := GetConnection()
+		if err != nil {
+			a.Assert(true, "skip integrasi db jika offline")
+			return
+		}
+		var adminId, creatorId int
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE role='Admin' LIMIT 1").Scan(&adminId)
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE role='Kreator' LIMIT 1").Scan(&creatorId)
+		if creatorId == 0 {
+			creatorId = adminId
+		}
+		if adminId == 0 {
+			a.Assert(true, "skip jika tidak ada akun admin di db")
+			return
+		}
+
+		title := fmt.Sprintf("KomikUjiVerif_%d", time.Now().UnixNano())
+		newId, err := komikCtrl.CreateKomik(creatorId, title, "Tester", "Sinopsis uji verifikasi kelayakan komik", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil)
+		a.Assert(err == nil && newId > 0, "komik baru berhasil dibuat")
+		if newId <= 0 {
+			return
+		}
+		defer func() { _, _ = komikCtrl.DeleteKomik(newId) }()
+
+		created, err := komikCtrl.GetKomikById(newId)
+		a.Assert(err == nil && created != nil, "ambil komik baru")
+		if created != nil {
+			a.AssertEqual("Pending", created.VerificationStatus, "status default Pending")
+		}
+
+		// Tolak dengan catatan
+		rejBody := fmt.Sprintf(`{"comic_id":%d,"admin_id":%d,"verification_status":"Rejected","verification_note":"Cover belum diunggah"}`, newId, adminId)
+		reqRej := httptest.NewRequest(http.MethodPost, "/api/comics/verify", bytes.NewBufferString(rejBody))
+		recRej := httptest.NewRecorder()
+		ComicsVerifyHttpHandler(komikCtrl)(recRej, reqRej)
+		a.AssertEqual(http.StatusOK, recRej.Code, "admin menolak komik dengan alasan")
+
+		rejected, _ := komikCtrl.GetKomikById(newId)
+		if rejected != nil {
+			a.AssertEqual("Rejected", rejected.VerificationStatus, "status menjadi Rejected")
+			a.AssertEqual("Cover belum diunggah", rejected.VerificationNote, "catatan penolakan tersimpan")
+		}
+
+		// Kreator update -> otomatis kembali Pending
+		okUpd, errUpd := komikCtrl.UpdateKomikWithResubmit(newId, creatorId, title+" Revisi", "Tester", "Sinopsis diperbaiki lengkap", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil, true)
+		a.Assert(errUpd == nil && okUpd, "kreator ajukan ulang komik")
+
+		resubmitted, _ := komikCtrl.GetKomikById(newId)
+		if resubmitted != nil {
+			a.AssertEqual("Pending", resubmitted.VerificationStatus, "status kembali Pending setelah ajukan ulang")
+		}
+
+		// Setujui
+		appBody := fmt.Sprintf(`{"comic_id":%d,"admin_id":%d,"verification_status":"Approved","verification_note":"Layak tayang"}`, newId, adminId)
+		reqApp := httptest.NewRequest(http.MethodPost, "/api/comics/verify", bytes.NewBufferString(appBody))
+		recApp := httptest.NewRecorder()
+		ComicsVerifyHttpHandler(komikCtrl)(recApp, reqApp)
+		a.AssertEqual(http.StatusOK, recApp.Code, "admin menyetujui komik")
+
+		approved, _ := komikCtrl.GetKomikById(newId)
+		if approved != nil {
+			a.AssertEqual("Approved", approved.VerificationStatus, "status menjadi Approved")
+		}
 	})
 
 	tracker.Run("controller komik mengambil statistik pembaca dan rating", func(a *AssertionTracker) {
@@ -672,19 +769,59 @@ func TestControllerStatusSuite(t *testing.T) {
 	})
 
 	tracker.Run("checkout pembayaran membuat transaksi berstatus menunggu", func(a *AssertionTracker) {
-		body := `{"user_id":1,"payment_method":"GoPay","amount":30000}`
+		targetUserId := 1
+		if conn, err := GetConnection(); err == nil {
+			var nonPremId int
+			if qErr := conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE role IN ('Pembaca','Kreator') AND is_premium=0 LIMIT 1").Scan(&nonPremId); qErr == nil && nonPremId > 0 {
+				targetUserId = nonPremId
+			}
+		}
+		body := fmt.Sprintf(`{"user_id":%d,"payment_method":"E-Wallet - GoPay","amount":1,"auto_confirm":true}`, targetUserId)
 		req := httptest.NewRequest(http.MethodPost, "/api/payment/checkout", bytes.NewBufferString(body))
 		rec := httptest.NewRecorder()
 		PaymentCheckoutHttpHandler(pembayaranCtrl)(rec, req)
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusCreated || rec.Code == http.StatusBadRequest || rec.Code == http.StatusInternalServerError, "checkout transaksi")
+		if rec.Code == http.StatusCreated {
+			var res map[string]interface{}
+			_ = json.Unmarshal(rec.Body.Bytes(), &res)
+			a.AssertEqual("Menunggu", res["status"], "status awal Menunggu")
+			a.AssertEqual(float64(premiumSubscriptionPrice), res["amount"], "harga ditentukan server")
+			if txFloat, ok := res["transaction_id"].(float64); ok && txFloat > 0 {
+				if conn, err := GetConnection(); err == nil {
+					_, _ = conn.Exec("DELETE FROM transaksi WHERE id_transaksi = ?", int(txFloat))
+				}
+			}
+		}
 	})
 
-	tracker.Run("proses pembayaran memverifikasi dan mengupgrade status premium", func(a *AssertionTracker) {
+	tracker.Run("checkout menolak akun yang sudah berstatus premium aktif", func(a *AssertionTracker) {
+		conn, err := GetConnection()
+		if err != nil {
+			a.Assert(true, "skip integrasi db jika offline")
+			return
+		}
+		var premId int
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE is_premium=1 AND role != 'Admin' LIMIT 1").Scan(&premId)
+		if premId == 0 {
+			a.Assert(true, "skip jika user premium tidak tersedia")
+			return
+		}
+		body := fmt.Sprintf(`{"user_id":%d,"payment_method":"QRIS","amount":30000}`, premId)
+		req := httptest.NewRequest(http.MethodPost, "/api/payment/checkout", bytes.NewBufferString(body))
+		rec := httptest.NewRecorder()
+		PaymentCheckoutHttpHandler(pembayaranCtrl)(rec, req)
+		a.AssertEqual(http.StatusBadRequest, rec.Code, "akun sudah premium ditolak checkout")
+	})
+
+	tracker.Run("endpoint proses pembayaran tidak menerima konfirmasi sukses dari browser", func(a *AssertionTracker) {
 		body := `{"transaction_id":1,"status":"Berhasil"}`
 		req := httptest.NewRequest(http.MethodPost, "/api/payment/process", bytes.NewBufferString(body))
 		rec := httptest.NewRecorder()
 		PaymentProcessHttpHandler(pembayaranCtrl)(rec, req)
-		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusBadRequest || rec.Code == http.StatusInternalServerError, "proses bayar")
+		a.AssertEqual(http.StatusNotImplemented, rec.Code, "gateway belum terintegrasi")
+		var res map[string]interface{}
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		a.AssertEqual(false, res["success"], "konfirmasi klien ditolak")
 	})
 
 	tracker.Run("pengguna dapat melihat riwayat transaksi pembayaran akun", func(a *AssertionTracker) {
@@ -699,6 +836,79 @@ func TestControllerStatusSuite(t *testing.T) {
 		rec := httptest.NewRecorder()
 		AdminTransactionsHttpHandler(pembayaranCtrl)(rec, req)
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "daftar transaksi admin")
+	})
+
+	tracker.Run("admin transaksi menolak otorisasi non-admin status invalid dan tolak tanpa alasan", func(a *AssertionTracker) {
+		reqNoAdmin := httptest.NewRequest(http.MethodPut, "/api/admin/transactions", bytes.NewBufferString(`{"transaction_id":1,"admin_id":0,"status":"Berhasil"}`))
+		recNoAdmin := httptest.NewRecorder()
+		AdminTransactionsHttpHandler(pembayaranCtrl)(recNoAdmin, reqNoAdmin)
+		a.AssertEqual(http.StatusForbidden, recNoAdmin.Code, "wajib admin_id valid")
+
+		reqBadStatus := httptest.NewRequest(http.MethodPut, "/api/admin/transactions", bytes.NewBufferString(`{"transaction_id":1,"admin_id":1,"status":"StatusNgawur"}`))
+		recBadStatus := httptest.NewRecorder()
+		AdminTransactionsHttpHandler(pembayaranCtrl)(recBadStatus, reqBadStatus)
+		a.AssertEqual(http.StatusBadRequest, recBadStatus.Code, "status tidak valid 400")
+	})
+
+	tracker.Run("siklus pembayaran checkout menunggu lalu disetujui atau ditolak admin", func(a *AssertionTracker) {
+		conn, err := GetConnection()
+		if err != nil {
+			a.Assert(true, "skip integrasi db jika offline")
+			return
+		}
+		var adminId, readerId int
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE role='Admin' LIMIT 1").Scan(&adminId)
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE role='Pembaca' AND is_premium=0 LIMIT 1").Scan(&readerId)
+		if adminId == 0 || readerId == 0 {
+			a.Assert(true, "skip jika user uji tidak tersedia")
+			return
+		}
+
+		// Tolak tanpa catatan wajib 400
+		reqNoNote := httptest.NewRequest(http.MethodPut, "/api/admin/transactions", bytes.NewBufferString(fmt.Sprintf(`{"transaction_id":1,"admin_id":%d,"status":"Gagal","admin_note":""}`, adminId)))
+		recNoNote := httptest.NewRecorder()
+		AdminTransactionsHttpHandler(pembayaranCtrl)(recNoNote, reqNoNote)
+		a.AssertEqual(http.StatusBadRequest, recNoNote.Code, "tolak transaksi tanpa alasan wajib 400")
+
+		txId, err := pembayaranCtrl.Checkout(readerId, "QRIS")
+		a.Assert(err == nil && txId > 0, "checkout membuat transaksi")
+		if txId <= 0 {
+			return
+		}
+		defer func() {
+			_, _ = conn.Exec("DELETE FROM transaksi WHERE id_transaksi = ?", txId)
+			var cnt int
+			_ = conn.QueryRow("SELECT COUNT(*) FROM transaksi WHERE id_pengguna = ? AND status_pembayaran = 'Berhasil'", readerId).Scan(&cnt)
+			if cnt == 0 {
+				_, _ = conn.Exec("UPDATE pengguna SET is_premium = 0 WHERE id_pengguna = ?", readerId)
+			}
+		}()
+
+		// Approve by Admin -> user is_premium = 1
+		reqApprove := httptest.NewRequest(http.MethodPut, "/api/admin/transactions", bytes.NewBufferString(fmt.Sprintf(`{"transaction_id":%d,"admin_id":%d,"status":"Berhasil","admin_note":"Mutasi terkonfirmasi"}`, txId, adminId)))
+		recApprove := httptest.NewRecorder()
+		AdminTransactionsHttpHandler(pembayaranCtrl)(recApprove, reqApprove)
+		a.AssertEqual(http.StatusOK, recApprove.Code, "admin setujui transaksi")
+
+		var isPrem int
+		_ = conn.QueryRow("SELECT is_premium FROM pengguna WHERE id_pengguna = ?", readerId).Scan(&isPrem)
+		a.AssertEqual(1, isPrem, "is_premium aktif setelah transaksi Berhasil")
+
+		reqRepeatApprove := httptest.NewRequest(http.MethodPut, "/api/admin/transactions", bytes.NewBufferString(fmt.Sprintf(`{"transaction_id":%d,"admin_id":%d,"status":"Berhasil"}`, txId, adminId)))
+		recRepeatApprove := httptest.NewRecorder()
+		AdminTransactionsHttpHandler(pembayaranCtrl)(recRepeatApprove, reqRepeatApprove)
+		a.AssertEqual(http.StatusOK, recRepeatApprove.Code, "persetujuan ulang bersifat idempotent")
+
+		// Finalized decisions cannot be overwritten.
+		reqReject := httptest.NewRequest(http.MethodPut, "/api/admin/transactions", bytes.NewBufferString(fmt.Sprintf(`{"transaction_id":%d,"admin_id":%d,"status":"Gagal","admin_note":"Bukti transfer tidak valid"}`, txId, adminId)))
+		recReject := httptest.NewRecorder()
+		AdminTransactionsHttpHandler(pembayaranCtrl)(recReject, reqReject)
+		a.AssertEqual(http.StatusConflict, recReject.Code, "status final tidak dapat ditimpa")
+
+		var txStatus, txNote string
+		_ = conn.QueryRow("SELECT status_pembayaran, COALESCE(admin_note, '') FROM transaksi WHERE id_transaksi = ?", txId).Scan(&txStatus, &txNote)
+		a.AssertEqual("Berhasil", txStatus, "status tetap Berhasil")
+		a.AssertEqual("Mutasi terkonfirmasi", txNote, "catatan keputusan tetap tersimpan")
 	})
 
 	// ==========================================
@@ -900,4 +1110,60 @@ func TestControllerStatusSuite(t *testing.T) {
 	fmt.Printf("Tests:    \033[32m%d passed\033[0m (%d asersi)\n", tracker.passed, tracker.assertions)
 	fmt.Printf("Durasi:   %.2fs\n", totalDuration)
 	fmt.Println()
+}
+
+func TestPaymentProcessEndpointRequiresGateway(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/payment/process", bytes.NewBufferString(`{"transaction_id":1,"status":"Berhasil"}`))
+	rec := httptest.NewRecorder()
+
+	PaymentProcessHttpHandler(NewProsesPembayaranController())(rec, req)
+
+	if rec.Code != http.StatusNotImplemented {
+		t.Fatalf("expected status %d, got %d", http.StatusNotImplemented, rec.Code)
+	}
+	var response map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("response must be valid JSON: %v", err)
+	}
+	if response["success"] != false {
+		t.Fatalf("expected unverified client confirmation to fail, got %#v", response["success"])
+	}
+}
+
+func TestPaymentMethodNormalization(t *testing.T) {
+	tests := []struct {
+		input    string
+		expected string
+		valid    bool
+	}{
+		{input: " QRIS ", expected: "QRIS", valid: true},
+		{input: "E-Wallet - gopay", expected: "E-Wallet - GoPay", valid: true},
+		{input: "transfer bank - bca", expected: "Transfer Bank - BCA", valid: true},
+		{input: "crypto", valid: false},
+		{input: "", valid: false},
+	}
+
+	for _, test := range tests {
+		actual, valid := normalizePaymentMethod(test.input)
+		if valid != test.valid || actual != test.expected {
+			t.Errorf("normalizePaymentMethod(%q) = (%q, %t), want (%q, %t)", test.input, actual, valid, test.expected, test.valid)
+		}
+	}
+}
+
+func TestEmptyPaymentStatusIsInvalid(t *testing.T) {
+	if status, valid := normalizePaymentStatus(""); valid {
+		t.Fatalf("expected empty payment status to be rejected, got %q", status)
+	}
+}
+
+func TestAdminTransactionsRejectsInvalidStatusFilter(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/transactions?status=unknown", nil)
+	rec := httptest.NewRecorder()
+
+	AdminTransactionsHttpHandler(NewProsesPembayaranController())(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	}
 }

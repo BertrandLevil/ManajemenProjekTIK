@@ -11,9 +11,119 @@ import (
 )
 
 var (
-	db   *sql.DB
-	dbMu sync.Mutex
+	db             *sql.DB
+	dbMu           sync.Mutex
+	schemaInitOnce sync.Once
 )
+
+func ensureKomikVerificationSchema(conn *sql.DB) {
+	if conn == nil {
+		return
+	}
+
+	colExists := func(col string) bool {
+		var cnt int
+		err := conn.QueryRow(
+			`SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+			 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'komik' AND COLUMN_NAME = ?`,
+			col,
+		).Scan(&cnt)
+		return err == nil && cnt > 0
+	}
+
+	if !colExists("verification_status") {
+		if _, err := conn.Exec(`ALTER TABLE komik ADD COLUMN verification_status ENUM('Pending','Approved','Rejected') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Pending'`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom verification_status: %v", err)
+		} else {
+			_, _ = conn.Exec(`UPDATE komik SET verification_status = 'Approved'`)
+			LogStatus("DatabaseConnection", "EnsureSchema", "SUCCESS", "Kolom komik.verification_status ditambahkan (data existing diset Approved)")
+		}
+	}
+	if !colExists("verification_note") {
+		if _, err := conn.Exec(`ALTER TABLE komik ADD COLUMN verification_note VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom verification_note: %v", err)
+		}
+	}
+	if !colExists("verified_by") {
+		if _, err := conn.Exec(`ALTER TABLE komik ADD COLUMN verified_by INT DEFAULT NULL`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom verified_by: %v", err)
+		}
+	}
+	if !colExists("verified_at") {
+		if _, err := conn.Exec(`ALTER TABLE komik ADD COLUMN verified_at DATETIME DEFAULT NULL`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom verified_at: %v", err)
+		}
+	}
+}
+
+func ensureTransaksiSchema(conn *sql.DB) {
+	if conn == nil {
+		return
+	}
+
+	colExists := func(col string) bool {
+		var cnt int
+		err := conn.QueryRow(
+			`SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+			 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transaksi' AND COLUMN_NAME = ?`,
+			col,
+		).Scan(&cnt)
+		return err == nil && cnt > 0
+	}
+
+	if !colExists("admin_note") {
+		if _, err := conn.Exec(`ALTER TABLE transaksi ADD COLUMN admin_note VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom transaksi.admin_note: %v", err)
+		}
+	}
+	if !colExists("verified_by") {
+		if _, err := conn.Exec(`ALTER TABLE transaksi ADD COLUMN verified_by INT DEFAULT NULL`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom transaksi.verified_by: %v", err)
+		}
+	}
+	if !colExists("verified_at") {
+		if _, err := conn.Exec(`ALTER TABLE transaksi ADD COLUMN verified_at DATETIME DEFAULT NULL`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom transaksi.verified_at: %v", err)
+		}
+	}
+}
+
+func ensureRoyaltySchema(conn *sql.DB) {
+	if conn == nil {
+		return
+	}
+
+	if _, err := conn.Exec(`
+		CREATE TABLE IF NOT EXISTS konfigurasi_royalti (
+			id BIGINT NOT NULL AUTO_INCREMENT,
+			rpm BIGINT UNSIGNED NOT NULL,
+			bonus_bookmark BIGINT UNSIGNED NOT NULL,
+			share_pct TINYINT UNSIGNED NOT NULL,
+			effective_from DATE NOT NULL,
+			created_by INT DEFAULT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (id),
+			KEY idx_konfigurasi_royalti_effective (effective_from, id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+	`); err != nil {
+		LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal membuat tabel konfigurasi_royalti: %v", err)
+		return
+	}
+
+	if _, err := conn.Exec(`
+		INSERT INTO konfigurasi_royalti (rpm, bonus_bookmark, share_pct, effective_from, created_by)
+		SELECT 12000, 250, 70, '1970-01-01', NULL
+		WHERE NOT EXISTS (SELECT 1 FROM konfigurasi_royalti)
+	`); err != nil {
+		LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menyiapkan konfigurasi royalti awal: %v", err)
+	}
+}
+
+func ensureAllSchemas(conn *sql.DB) {
+	ensureKomikVerificationSchema(conn)
+	ensureTransaksiSchema(conn)
+	ensureRoyaltySchema(conn)
+}
 
 func getEnv(key, defaultVal string) string {
 	if val := os.Getenv(key); val != "" {
@@ -28,6 +138,7 @@ func GetConnection() (*sql.DB, error) {
 
 	if db != nil {
 		if err := db.Ping(); err == nil {
+			schemaInitOnce.Do(func() { ensureAllSchemas(db) })
 			return db, nil
 		}
 		_ = db.Close()
@@ -59,6 +170,7 @@ func GetConnection() (*sql.DB, error) {
 	}
 
 	db = newDB
+	schemaInitOnce.Do(func() { ensureAllSchemas(db) })
 	return db, nil
 }
 

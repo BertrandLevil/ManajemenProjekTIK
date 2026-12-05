@@ -83,10 +83,16 @@ Implementasi backend ComicID menggunakan bahasa pemrograman **Go (Golang)** yang
   - `POST /api/history`: Rekam bab yang sedang dibaca.
   - `DELETE /api/history`: Hapus riwayat baca.
 - **Pembayaran & Premium**:
-  - `POST /api/payment/checkout`: Checkout upgrade premium.
-  - `POST /api/payment/process`: Konfirmasi pembayaran & upgrade akun ke `is_premium = 1`.
-  - `GET /api/payment/history`: Riwayat transaksi user.
-  - `GET /api/admin/transactions`: Admin kelola dan verifikasi semua transaksi.
+  - `POST /api/payment/checkout`: Membuat transaksi demo Premium berstatus `Menunggu`. Harga ditetapkan backend sebesar Rp30.000; nominal dari browser tidak dipakai.
+  - `POST /api/payment/process`: Mengembalikan `501 Not Implemented` sampai integrasi gateway dan validasi callback tersedia. Browser tidak dapat mengonfirmasi pembayaran.
+  - `GET /api/payment/history`: Riwayat transaksi user; transaksi hanya dapat dibatalkan saat masih `Menunggu`.
+  - `GET /api/admin/transactions`: Daftar transaksi untuk panel Admin.
+  - `PUT /api/admin/transactions`: Keputusan demo Admin mengubah transaksi `Menunggu` menjadi `Berhasil` atau `Gagal`; status final tidak dapat ditimpa. Penolakan wajib menyertakan alasan.
+- **Royalti Kreator**:
+  - `GET /api/royalty/config?date=YYYY-MM-DD`: Tarif royalti yang berlaku pada tanggal tertentu untuk analisis kreator.
+  - `GET /api/admin/royalty-config?admin_id=<id>`: Tarif yang sedang berlaku dan riwayat versi untuk panel Admin.
+  - `PUT /api/admin/royalty-config`: Menambahkan versi tarif dengan RPM, bonus bookmark, persentase bagi hasil, dan tanggal mulai berlaku. Tanggal lampau ditolak; versi sebelumnya tetap tersimpan.
+  - Konfigurasi awal Rp12.000 RPM, Rp250 per bookmark, dan bagi hasil 70% dibuat saat backend pertama kali membuka skema.
 - **Static Web**:
   - `GET /`: Melayani aplikasi frontend (akses via `http://localhost:8080/`).
 
@@ -105,5 +111,8 @@ Implementasi backend ComicID menggunakan bahasa pemrograman **Go (Golang)** yang
 - Endpoint analisis memakai rentang tanggal untuk ulasan dan transaksi. Total pengguna dan komik adalah total keseluruhan karena skema SQL saat ini belum memiliki kolom tanggal pendaftaran/pembuatan.
 - Rekomendasi memakai kesamaan kategori dari histori baca; jika pengguna belum memiliki histori, sistem mengurutkan berdasarkan rating.
 - Alur logout frontend saat ini memakai `localStorage`, bukan session/token server. Endpoint logout melengkapi kontrak API tetapi belum mencabut token server.
-- Pembayaran saat ini masih berupa pencatatan/status transaksi internal. Integrasi payment gateway eksternal sungguhan memerlukan kredensial dan callback/webhook dari penyedia pembayaran.
-- Proteksi role Admin/Kreator/Pembaca belum diterapkan secara konsisten pada seluruh endpoint. Jangan deploy backend ini ke internet atau gunakan untuk transaksi sungguhan sebelum autentikasi sesi dan otorisasi server-side ditambahkan.
+- Pembayaran saat ini hanya pencatatan dan verifikasi manual Premium untuk demo. SRS FR-10 juga menyebut top up, tetapi belum ada saldo/wallet atau ledger top up. FR-10 baru terpenuhi sebagian; NFR-04 dan use case pembayaran yang mensyaratkan API pihak ketiga, callback, serta validasi status belum terpenuhi. Jangan tampilkan nominal transaksi berhasil sebagai pendapatan aktual.
+- Premium hanya diaktifkan ketika transaksi demo disetujui Admin. Endpoint `/api/payment/process` sengaja menolak konfirmasi dari browser sampai integrasi gateway nyata tersedia.
+- Tarif royalti disimpan sebagai versi konfigurasi dan dipakai berdasarkan tanggal akhir periode analisis. Panel ini mengatur tarif estimasi; belum ada ledger royalti, pencatatan saldo, atau proses payout.
+- Skema akun hanya menyimpan `is_premium` tanpa tanggal kedaluwarsa. UI tidak menjanjikan langganan 30 hari; masa berlaku/renewal perlu dirancang jika produk menetapkan Premium sebagai membership berbatas waktu.
+- Identitas login belum terikat ke sesi server: endpoint transaksi dan pengaturan royalti masih menerima id user/Admin dari request; pemeriksaan role berdasarkan `admin_id` bukan autentikasi pemanggil. Riwayat/keputusan transaksi dan perubahan tarif tidak aman untuk data publik atau uang nyata. Jangan deploy backend ini ke internet atau gunakan untuk transaksi sungguhan sebelum autentikasi sesi dan otorisasi server-side tersedia.

@@ -46,6 +46,7 @@ func main() {
 	reviewCtrl := NewKomentarController()
 	bookmarkCtrl := NewBookmarkHistoriController()
 	pembayaranCtrl := NewProsesPembayaranController()
+	royaltyCtrl := NewRoyaltyConfigController()
 	profilCtrl := NewProfilController()
 	viewsCtrl := NewComicViewsController()
 
@@ -55,6 +56,7 @@ func main() {
 	// Lokasi folder penyimpanan PDF dan file lainnya.
 	projectDir := filepath.Dir(frontendDir)
 	storageDir := filepath.Join(projectDir, "backend", "storage")
+	configuredStorageDir = storageDir
 
 	fmt.Printf("[Storage] Folder penyimpanan: %s\n", storageDir)
 
@@ -104,6 +106,8 @@ func main() {
 	mux.HandleFunc("/api/payment/process", PaymentProcessHttpHandler(pembayaranCtrl))
 	mux.HandleFunc("/api/payment/history", UserTransactionsHttpHandler(pembayaranCtrl))
 	mux.HandleFunc("/api/admin/transactions", AdminTransactionsHttpHandler(pembayaranCtrl))
+	mux.HandleFunc("/api/royalty/config", RoyaltyConfigHttpHandler(royaltyCtrl))
+	mux.HandleFunc("/api/admin/royalty-config", AdminRoyaltyConfigHttpHandler(royaltyCtrl))
 
 	mux.HandleFunc("/", StaticFileHandler(frontendDir))
 
@@ -123,6 +127,7 @@ func main() {
 	fmt.Println(" [Ulasan]      : /api/reviews, /api/reviews/detail, /api/author/reviews")
 	fmt.Println(" [Bookmark]    : /api/bookmarks, /api/history")
 	fmt.Println(" [Pembayaran]  : /api/payment/checkout, /api/payment/process, /api/payment/history, /api/admin/transactions")
+	fmt.Println(" [Royalti]     : /api/royalty/config, /api/admin/royalty-config")
 	fmt.Println("--------------------------------------------------")
 
 	if TestConnection() {
