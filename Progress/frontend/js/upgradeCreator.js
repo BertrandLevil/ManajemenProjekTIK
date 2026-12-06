@@ -119,6 +119,12 @@ export function frontUpgradeCreator() {
         }
     }
 
+    function getApiBase() {
+        if (window.location.protocol === "file:") return "http://localhost:8080";
+        if (window.location.port && window.location.port !== "8080") return "http://localhost:8080";
+        return "";
+    }
+
     function getMyRequest() {
         return getRequests().find(request => request.email === email);
     }
@@ -127,10 +133,39 @@ export function frontUpgradeCreator() {
 
     if (existingRequest) {
         renderRequestStatus(existingRequest);
-        return;
+    } else {
+        renderForm();
     }
 
-    renderForm();
+    if (Number(userId) > 0) {
+        fetch(`${getApiBase()}/api/creator-requests?user_id=${encodeURIComponent(userId)}`)
+            .then(res => res.json())
+            .then(result => {
+                if (result && result.success && result.data) {
+                    const serverReq = result.data;
+                    const normalized = {
+                        id: serverReq.id,
+                        userId: serverReq.user_id,
+                        username: serverReq.username || username,
+                        email: serverReq.email || email,
+                        reason: serverReq.reason,
+                        experience: serverReq.experience || "",
+                        status: serverReq.status,
+                        createdAt: serverReq.created_at
+                    };
+                    const others = getRequests().filter(item => item.email !== email);
+                    others.push(normalized);
+                    localStorage.setItem(REQUEST_KEY, JSON.stringify(others));
+                    if (normalized.status === "Approved") {
+                        localStorage.setItem(`comicid_role_${email}`, "Kreator");
+                    }
+                    renderRequestStatus(normalized);
+                    if (typeof setupSidebar === "function") setupSidebar();
+                    if (typeof updateThemeButton === "function") updateThemeButton();
+                }
+            })
+            .catch(err => console.warn("Sinkronisasi pengajuan kreator gagal:", err));
+    }
 
     function renderForm() {
         const initial = String(username || "P").trim().charAt(0).toUpperCase() || "P";
@@ -290,7 +325,7 @@ export function frontUpgradeCreator() {
         });
         experienceInput.addEventListener("input", updateCounters);
 
-        form.addEventListener("submit", event => {
+        form.addEventListener("submit", async event => {
             event.preventDefault();
 
             const reason = reasonInput.value.trim();
@@ -303,14 +338,14 @@ export function frontUpgradeCreator() {
             }
 
             const requests = getRequests();
-            const alreadySubmitted = requests.some(request => request.email === email);
+            const alreadySubmitted = requests.some(request => request.email === email && request.status !== "Rejected");
 
             if (alreadySubmitted) {
                 showMessage("Kamu sudah memiliki pengajuan Kreator yang terdaftar.");
                 return;
             }
 
-            const newRequest = {
+            let newRequest = {
                 id: Date.now(),
                 userId: userId,
                 username: username,
@@ -321,13 +356,47 @@ export function frontUpgradeCreator() {
                 createdAt: new Date().toISOString()
             };
 
-            requests.push(newRequest);
+            if (Number(userId) > 0) {
+                try {
+                    const res = await fetch(`${getApiBase()}/api/creator-requests`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            user_id: Number(userId),
+                            reason: reason,
+                            experience: experience
+                        })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        showMessage(data.message || "Gagal mengirim pengajuan ke server.");
+                        return;
+                    }
+                    if (data.data) {
+                        newRequest = {
+                            id: data.data.id,
+                            userId: data.data.user_id,
+                            username: data.data.username || username,
+                            email: data.data.email || email,
+                            reason: data.data.reason,
+                            experience: data.data.experience || "",
+                            status: data.data.status || "Pending",
+                            createdAt: data.data.created_at || newRequest.createdAt
+                        };
+                    }
+                } catch (err) {
+                    console.warn("Gagal kirim pengajuan ke server, fallback local:", err);
+                }
+            }
+
+            const remaining = requests.filter(request => request.email !== email);
+            remaining.push(newRequest);
 
             try {
-                localStorage.setItem(REQUEST_KEY, JSON.stringify(requests));
+                localStorage.setItem(REQUEST_KEY, JSON.stringify(remaining));
                 renderRequestStatus(newRequest);
-                setupSidebar();
-                updateThemeButton();
+                if (typeof setupSidebar === "function") setupSidebar();
+                if (typeof updateThemeButton === "function") updateThemeButton();
             } catch {
                 showMessage("Pengajuan gagal disimpan. Penyimpanan browser penuh.");
             }

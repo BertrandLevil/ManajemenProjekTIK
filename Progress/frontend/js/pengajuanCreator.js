@@ -224,24 +224,47 @@ export function frontPengajuanCreator() {
         });
     }
 
-    function updateRequestStatus(requestId, nextStatus) {
+    async function loadRequestsFromServer() {
+        try {
+            const res = await fetch(`${getApiBase()}/api/creator-requests`);
+            const data = await res.json();
+            if (res.ok && data && data.success && Array.isArray(data.data)) {
+                localStorage.setItem(REQUEST_KEY, JSON.stringify(data.data));
+            }
+        } catch (err) {
+            console.warn("Gagal mengambil daftar pengajuan kreator dari server:", err);
+        }
+        render();
+    }
+
+    async function updateRequestStatus(requestId, nextStatus) {
         const requests = getRequests();
         const target = requests.find(item => String(item.id) === String(requestId));
         if (!target || target.status !== "Pending") return;
+
+        try {
+            const res = await fetch(`${getApiBase()}/api/creator-requests`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    id: Number(requestId),
+                    status: nextStatus
+                })
+            });
+            const result = await res.json();
+            if (!res.ok || !result.success) {
+                showToast(result.message || "Gagal memperbarui status pengajuan di server.", "error");
+                return;
+            }
+        } catch (err) {
+            console.warn("Sync update pengajuan kreator gagal:", err);
+        }
 
         target.status = nextStatus;
 
         try {
             if (nextStatus === "Approved") {
                 localStorage.setItem(`comicid_role_${target.email}`, "Kreator");
-                fetch(`${getApiBase()}/api/admin/users`, {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        email: target.email,
-                        role: "Kreator"
-                    })
-                }).catch(err => console.warn("Sync update user role:", err));
             }
 
             localStorage.setItem(REQUEST_KEY, JSON.stringify(requests));
@@ -400,10 +423,10 @@ export function frontPengajuanCreator() {
         });
     });
 
-    document.getElementById("cr-refresh-btn").addEventListener("click", () => {
-        render();
+    document.getElementById("cr-refresh-btn").addEventListener("click", async () => {
+        await loadRequestsFromServer();
         showToast("Daftar pengajuan diperbarui.");
     });
 
-    render();
+    loadRequestsFromServer();
 }

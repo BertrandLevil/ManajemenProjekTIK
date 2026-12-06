@@ -1022,7 +1022,7 @@ func ProfileAvatarHttpHandler(ctrl *ProfilController) http.HandlerFunc {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			if profile == nil || len(profile.PhotoData) == 0 {
+			if profile == nil || strings.TrimSpace(profile.PathFile) == "" {
 				sendJSON(w, http.StatusOK, map[string]interface{}{
 					"success": true, "user_id": userID,
 					"path_file": defaultAvatarPath, "is_custom": false,
@@ -1031,11 +1031,10 @@ func ProfileAvatarHttpHandler(ctrl *ProfilController) http.HandlerFunc {
 			}
 
 			sendJSON(w, http.StatusOK, map[string]interface{}{
-				"success":    true,
-				"user_id":    userID,
-				"photo_data": profile.PhotoData,
-				"mime_type":  profile.MimeType,
-				"is_custom":  true,
+				"success":   true,
+				"user_id":   userID,
+				"path_file": profile.PathFile,
+				"is_custom": true,
 			})
 
 		case http.MethodPost:
@@ -1090,8 +1089,8 @@ func ProfileAvatarHttpHandler(ctrl *ProfilController) http.HandlerFunc {
 				return
 			}
 
-			ok, err := ctrl.SetProfilePicture(userID, photoData, mimeType)
-			if err != nil || !ok {
+			webPath, err := ctrl.SetProfilePicture(userID, photoData, mimeType)
+			if err != nil || strings.TrimSpace(webPath) == "" {
 				if err != nil {
 					sendJSONError(w, http.StatusInternalServerError, err.Error())
 				} else {
@@ -1101,12 +1100,11 @@ func ProfileAvatarHttpHandler(ctrl *ProfilController) http.HandlerFunc {
 			}
 
 			sendJSON(w, http.StatusOK, map[string]interface{}{
-				"success":    true,
-				"message":    "Foto profil berhasil disimpan ke database.",
-				"user_id":    userID,
-				"photo_data": photoData,
-				"mime_type":  mimeType,
-				"is_custom":  true,
+				"success":   true,
+				"message":   "Foto profil berhasil disimpan ke database.",
+				"user_id":   userID,
+				"path_file": webPath,
+				"is_custom": true,
 			})
 
 		case http.MethodDelete:
@@ -1202,5 +1200,142 @@ func ComicViewsHttpHandler(ctrl *ComicViewsController) http.HandlerFunc {
 		} else {
 			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 		}
+	}
+}
+
+func PengajuanKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setCORSHeaders(w)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		switch r.Method {
+		case http.MethodGet:
+			userIDStr := r.URL.Query().Get("user_id")
+			if userIDStr != "" {
+				userID, _ := strconv.Atoi(userIDStr)
+				if userID <= 0 {
+					sendJSONError(w, http.StatusBadRequest, "Parameter user_id tidak valid.")
+					return
+				}
+				item, err := ctrl.GetPengajuanByUser(userID)
+				if err != nil {
+					sendJSONError(w, http.StatusInternalServerError, err.Error())
+					return
+				}
+				sendJSON(w, http.StatusOK, map[string]interface{}{
+					"success": true,
+					"data":    item,
+				})
+				return
+			}
+
+			statusFilter := r.URL.Query().Get("status")
+			list, err := ctrl.GetAllPengajuan(statusFilter)
+			if err != nil {
+				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			sendJSON(w, http.StatusOK, map[string]interface{}{
+				"success": true,
+				"data":    list,
+			})
+
+		case http.MethodPost:
+			body, _ := io.ReadAll(r.Body)
+			defer r.Body.Close()
+
+			var req struct {
+				UserID     int    `json:"user_id"`
+				Reason     string `json:"reason"`
+				Alasan     string `json:"alasan"`
+				Experience string `json:"experience"`
+				Pengalaman string `json:"pengalaman"`
+			}
+			if err := json.Unmarshal(body, &req); err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+				return
+			}
+
+			alasan := req.Reason
+			if strings.TrimSpace(alasan) == "" {
+				alasan = req.Alasan
+			}
+			pengalaman := req.Experience
+			if strings.TrimSpace(pengalaman) == "" {
+				pengalaman = req.Pengalaman
+			}
+
+			created, err := ctrl.SubmitPengajuan(req.UserID, alasan, pengalaman)
+			if err != nil {
+				sendJSONError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			sendJSON(w, http.StatusCreated, map[string]interface{}{
+				"success": true,
+				"message": "Pengajuan kreator berhasil dikirim.",
+				"data":    created,
+			})
+
+		case http.MethodPut:
+			body, _ := io.ReadAll(r.Body)
+			defer r.Body.Close()
+
+			var req struct {
+				ID          int    `json:"id"`
+				IdPengajuan int    `json:"id_pengajuan"`
+				Status      string `json:"status"`
+			}
+			if err := json.Unmarshal(body, &req); err != nil {
+				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+				return
+			}
+			id := req.ID
+			if id <= 0 {
+				id = req.IdPengajuan
+			}
+			if id <= 0 {
+				id, _ = strconv.Atoi(r.URL.Query().Get("id"))
+			}
+
+			ok, err := ctrl.ProcessPengajuan(id, req.Status)
+			if err != nil {
+				sendJSONError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			sendJSON(w, http.StatusOK, map[string]interface{}{
+				"success": ok,
+				"message": "Status pengajuan kreator berhasil diperbarui.",
+			})
+
+		default:
+			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
+		}
+	}
+}
+
+func UpgradeKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setCORSHeaders(w)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method != http.MethodGet {
+			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
+			return
+		}
+
+		list, err := ctrl.GetAllUpgradeKreator()
+		if err != nil {
+			sendJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		sendJSON(w, http.StatusOK, map[string]interface{}{
+			"success": true,
+			"data":    list,
+		})
 	}
 }

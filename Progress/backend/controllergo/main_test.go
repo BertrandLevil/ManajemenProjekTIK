@@ -1033,8 +1033,8 @@ func TestControllerStatusSuite(t *testing.T) {
 
 	tracker.Run("controller profil menolak penyimpanan foto profil dengan data kosong", func(a *AssertionTracker) {
 		ctrl := NewProfilController()
-		ok, err := ctrl.SetProfilePicture(1, []byte{}, "image/jpeg")
-		a.Assert(!ok, "harus gagal jika path kosong")
+		webPath, err := ctrl.SetProfilePicture(1, []byte{}, "image/jpeg")
+		a.AssertEqual("", webPath, "harus kosong jika data foto kosong")
 		a.Assert(err != nil, "harus mengembalikan error")
 	})
 
@@ -1099,6 +1099,55 @@ func TestControllerStatusSuite(t *testing.T) {
 		rec := httptest.NewRecorder()
 		ComicViewsHttpHandler(ctrl)(rec, req)
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "status code get views")
+	})
+
+	// ==========================================
+	// 14. PENGAJUAN KREATOR & UPGRADE KREATOR
+	// ==========================================
+	tracker.Run("controller pengajuan kreator menolak pengajuan dengan id pengguna tidak valid", func(a *AssertionTracker) {
+		ctrl := NewPengajuanKreatorController()
+		res, err := ctrl.SubmitPengajuan(0, "Saya ingin menerbitkan komik orisinal setiap minggu.", "3 tahun membuat komik indie")
+		a.Assert(res == nil, "result harus nil")
+		a.Assert(err != nil, "harus return error jika id pengguna <= 0")
+	})
+
+	tracker.Run("controller pengajuan kreator menolak alasan kurang dari 20 karakter", func(a *AssertionTracker) {
+		ctrl := NewPengajuanKreatorController()
+		res, err := ctrl.SubmitPengajuan(1, "Terlalu singkat", "Pengalaman")
+		a.Assert(res == nil, "result harus nil")
+		a.Assert(err != nil, "harus menolak alasan singkat")
+	})
+
+	tracker.Run("controller pengajuan kreator menolak proses status selain approved atau rejected", func(a *AssertionTracker) {
+		ctrl := NewPengajuanKreatorController()
+		ok, err := ctrl.ProcessPengajuan(1, "InvalidStatus")
+		a.Assert(!ok, "harus gagal jika status tidak valid")
+		a.Assert(err != nil, "harus mengembalikan error status tidak valid")
+	})
+
+	tracker.Run("endpoint pengajuan kreator melayani get daftar pengajuan", func(a *AssertionTracker) {
+		ctrl := NewPengajuanKreatorController()
+		req := httptest.NewRequest(http.MethodGet, "/api/creator-requests", nil)
+		rec := httptest.NewRecorder()
+		PengajuanKreatorHttpHandler(ctrl)(rec, req)
+		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "status code get creator requests")
+	})
+
+	tracker.Run("endpoint pengajuan kreator menolak post alasan kurang dari 20 karakter", func(a *AssertionTracker) {
+		ctrl := NewPengajuanKreatorController()
+		payload := bytes.NewBufferString(`{"user_id":1,"reason":"Pendek","experience":""}`)
+		req := httptest.NewRequest(http.MethodPost, "/api/creator-requests", payload)
+		rec := httptest.NewRecorder()
+		PengajuanKreatorHttpHandler(ctrl)(rec, req)
+		a.AssertEqual(http.StatusBadRequest, rec.Code, "wajib alasan minimal 20 karakter")
+	})
+
+	tracker.Run("endpoint upgrade kreator melayani get riwayat upgrade kreator", func(a *AssertionTracker) {
+		ctrl := NewPengajuanKreatorController()
+		req := httptest.NewRequest(http.MethodGet, "/api/creator-upgrades", nil)
+		rec := httptest.NewRecorder()
+		UpgradeKreatorHttpHandler(ctrl)(rec, req)
+		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "status code get creator upgrades")
 	})
 
 	// CETAK RINGKASAN PERSIS SEPERTI PADA SCREENSHOT

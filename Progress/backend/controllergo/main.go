@@ -49,6 +49,7 @@ func main() {
 	royaltyCtrl := NewRoyaltyConfigController()
 	profilCtrl := NewProfilController()
 	viewsCtrl := NewComicViewsController()
+	pengajuanCtrl := NewPengajuanKreatorController()
 
 	frontendDir := resolveFrontendDir()
 	mux := http.NewServeMux()
@@ -79,6 +80,8 @@ func main() {
 	mux.HandleFunc("/api/user/profile", UserProfileHttpHandler(userCtrl))
 	mux.HandleFunc("/api/user/avatar", ProfileAvatarHttpHandler(profilCtrl))
 	mux.HandleFunc("/api/admin/users", AdminUsersHttpHandler(userCtrl))
+	mux.HandleFunc("/api/creator-requests", PengajuanKreatorHttpHandler(pengajuanCtrl))
+	mux.HandleFunc("/api/creator-upgrades", UpgradeKreatorHttpHandler(pengajuanCtrl))
 
 	mux.HandleFunc("/api/comics", ComicsHttpHandler(komikCtrl))
 	mux.HandleFunc("/api/comics/detail", ComicsDetailHttpHandler(komikCtrl))
@@ -120,7 +123,7 @@ func main() {
 	fmt.Println("--------------------------------------------------")
 	fmt.Println(" Controller & API Endpoints Terdaftar: ")
 	fmt.Println(" [Autentikasi] : /api/login, /api/register, /api/health")
-	fmt.Println(" [Pengguna]    : /api/user/profile, /api/user/avatar, /api/admin/users")
+	fmt.Println(" [Pengguna]    : /api/user/profile, /api/user/avatar, /api/admin/users, /api/creator-requests, /api/creator-upgrades")
 	fmt.Println(" [Komik]       : /api/comics, /api/comics/detail, /api/comics/verify, /api/comics/stats, /api/comics/views, /api/comics/view")
 	fmt.Println(" [Bab/Chapter] : /api/chapters, /api/chapters/detail, /api/chapter-pages")
 	fmt.Println(" [Kategori]    : /api/categories, /api/categories/detail")
@@ -132,7 +135,7 @@ func main() {
 
 	if TestConnection() {
 		fmt.Println(" [OK] Terhubung ke database MySQL/MariaDB `comicid` di Laragon.")
-		fmt.Println(" [OK] Foto profil menggunakan kolom `foto_profil` pada tabel `pengguna`.")
+		fmt.Println(" [OK] Foto profil menggunakan tabel `profil` (file disimpan di storage/avatars).")
 	} else {
 		fmt.Println(" [PERINGATAN] Belum terhubung ke MySQL.")
 		fmt.Println("              Pastikan Laragon sudah 'Start All' & database `comicid` sudah di-import.")

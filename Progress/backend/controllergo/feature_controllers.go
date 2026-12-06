@@ -1016,14 +1016,63 @@ func (c *KomikController) CreateKomik(idKreator int, title, author, desc, studio
 		return 0, err
 	}
 
-	for _, cid := range catIds {
+	for _, cid := range resolveKomikKategoriIDs(conn, category, genre, catIds) {
 		if cid > 0 {
-			_, _ = conn.Exec("INSERT IGNORE INTO komik_kategori (id_komik, id_kategori) VALUES (?, ?)", newId, cid)
+			if _, errKK := conn.Exec("INSERT IGNORE INTO komik_kategori (id_komik, id_kategori) VALUES (?, ?)", newId, cid); errKK != nil {
+				LogStatus("KomikController", "SyncKomikKategori", "FAILED", "Gagal menambah relasi komik_kategori (komik %d, kategori %d): %v", newId, cid, errKK)
+			} else {
+				LogStatus("KomikController", "SyncKomikKategori", "SUCCESS", "Relasi komik_kategori (komik %d, kategori %d) berhasil disimpan", newId, cid)
+			}
 		}
 	}
 
 	LogStatus("KomikController", "CreateKomik", "SUCCESS", "Komik '%s' berhasil dibuat dengan ID %d oleh Kreator ID %d (status verifikasi: Pending)", title, newId, idKreator)
 	return int(newId), nil
+}
+
+func resolveKomikKategoriIDs(conn *sql.DB, category, genre string, explicitIDs []int) []int {
+	seen := make(map[int]struct{})
+	result := make([]int, 0, len(explicitIDs))
+	for _, cid := range explicitIDs {
+		if cid > 0 {
+			if _, ok := seen[cid]; !ok {
+				seen[cid] = struct{}{}
+				result = append(result, cid)
+			}
+		}
+	}
+	if len(result) > 0 {
+		return result
+	}
+
+	// Fallback: resolve nama kategori/genre ke id_kategori di tabel kategori
+	var names []string
+	if c := strings.TrimSpace(category); c != "" {
+		names = append(names, c)
+	}
+	gTrim := strings.TrimSpace(genre)
+	if gTrim != "" {
+		var parsed []string
+		if err := json.Unmarshal([]byte(gTrim), &parsed); err == nil {
+			names = append(names, parsed...)
+		} else {
+			for _, part := range strings.Split(gTrim, ",") {
+				if p := strings.TrimSpace(part); p != "" {
+					names = append(names, p)
+				}
+			}
+		}
+	}
+	for _, name := range names {
+		var katID int
+		if err := conn.QueryRow("SELECT id_kategori FROM kategori WHERE LOWER(nama_kategori) = LOWER(?) LIMIT 1", strings.TrimSpace(name)).Scan(&katID); err == nil && katID > 0 {
+			if _, ok := seen[katID]; !ok {
+				seen[katID] = struct{}{}
+				result = append(result, katID)
+			}
+		}
+	}
+	return result
 }
 
 func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (bool, error) {
@@ -1075,10 +1124,16 @@ func (c *KomikController) UpdateKomikWithResubmit(idKomik, idKreator int, title,
 	}
 
 	{
-		_, _ = conn.Exec("DELETE FROM komik_kategori WHERE id_komik = ?", idKomik)
-		for _, cid := range catIds {
+		if _, errDel := conn.Exec("DELETE FROM komik_kategori WHERE id_komik = ?", idKomik); errDel != nil {
+			LogStatus("KomikController", "SyncKomikKategori", "FAILED", "Gagal menghapus relasi lama komik_kategori komik ID %d: %v", idKomik, errDel)
+		}
+		for _, cid := range resolveKomikKategoriIDs(conn, category, genre, catIds) {
 			if cid > 0 {
-				_, _ = conn.Exec("INSERT IGNORE INTO komik_kategori (id_komik, id_kategori) VALUES (?, ?)", idKomik, cid)
+				if _, errKK := conn.Exec("INSERT IGNORE INTO komik_kategori (id_komik, id_kategori) VALUES (?, ?)", idKomik, cid); errKK != nil {
+					LogStatus("KomikController", "SyncKomikKategori", "FAILED", "Gagal menyimpan relasi komik_kategori (komik %d, kategori %d): %v", idKomik, cid, errKK)
+				} else {
+					LogStatus("KomikController", "SyncKomikKategori", "SUCCESS", "Relasi komik_kategori (komik %d, kategori %d) berhasil diperbarui", idKomik, cid)
+				}
 			}
 		}
 	}
@@ -2290,70 +2345,103 @@ func (c *ProfilController) GetProfilePicture(idUser int) (*ProfilDTO, error) {
 		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
 		return nil, err
 	}
-	var photoData []byte
-	var mimeType sql.NullString
+
+	var profile ProfilDTO
 	err = conn.QueryRow(`
-		SELECT foto_profil, foto_profil_mime
-		FROM pengguna
-		WHERE id_pengguna = ? LIMIT 1`, idUser).Scan(&photoData, &mimeType)
+		SELECT id, id_user, path_file
+		FROM profil
+		WHERE id_user = ? LIMIT 1`, idUser).Scan(&profile.Id, &profile.IdUser, &profile.PathFile)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Foto profil user ID %d belum tersedia di tabel profil", idUser)
 			return nil, nil
 		}
 		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "Gagal mengambil foto profil user ID %d: %v", idUser, err)
 		return nil, err
 	}
-	if len(photoData) == 0 {
+
+	if strings.TrimSpace(profile.PathFile) == "" {
 		return nil, nil
 	}
 
-	profile := &ProfilDTO{
-		IdUser:    idUser,
-		PhotoData: photoData,
-		MimeType:  mimeType.String,
-	}
-	LogStatus("ProfilController", "GetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil diambil dari tabel pengguna", idUser)
-	return profile, nil
+	LogStatus("ProfilController", "GetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil diambil dari tabel profil (%s)", idUser, profile.PathFile)
+	return &profile, nil
 }
 
-func (c *ProfilController) SetProfilePicture(idUser int, photoData []byte, mimeType string) (bool, error) {
+func (c *ProfilController) SetProfilePicture(idUser int, photoData []byte, mimeType string) (string, error) {
 	if idUser <= 0 {
 		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
-		return false, errors.New("ID pengguna tidak valid")
+		return "", errors.New("ID pengguna tidak valid")
 	}
 	if len(photoData) == 0 || len(photoData) > 1<<20 {
-		return false, errors.New("Data foto kosong atau melebihi batas 1 MB")
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Data foto kosong atau melebihi batas 1 MB untuk user ID %d", idUser)
+		return "", errors.New("Data foto kosong atau melebihi batas 1 MB")
 	}
 	mimeType = strings.ToLower(strings.TrimSpace(mimeType))
-	if mimeType != "image/jpeg" && mimeType != "image/png" && mimeType != "image/webp" {
-		return false, errors.New("Format foto harus JPG, PNG, atau WEBP")
+	ext := ""
+	switch mimeType {
+	case "image/jpeg":
+		ext = ".jpg"
+	case "image/png":
+		ext = ".png"
+	case "image/webp":
+		ext = ".webp"
+	default:
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Format foto tidak didukung (%s) untuk user ID %d", mimeType, idUser)
+		return "", errors.New("Format foto harus JPG, PNG, atau WEBP")
 	}
 
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
-		return false, err
-	}
-	result, err := conn.Exec(`
-		UPDATE pengguna
-		SET foto_profil = ?, foto_profil_mime = ?
-		WHERE id_pengguna = ?`, photoData, mimeType, idUser)
-	if err != nil {
-		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal menyimpan foto profil user ID %d: %v", idUser, err)
-		return false, err
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		var exists int
-		if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", idUser).Scan(&exists); err != nil {
-			return false, err
-		}
-		if exists == 0 {
-			return false, errors.New("Pengguna tidak ditemukan")
-		}
+		return "", err
 	}
 
-	LogStatus("ProfilController", "SetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil disimpan di kolom pengguna", idUser)
-	return true, nil
+	var exists int
+	if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", idUser).Scan(&exists); err != nil {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal memeriksa user ID %d: %v", idUser, err)
+		return "", err
+	}
+	if exists == 0 {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Pengguna ID %d tidak ditemukan", idUser)
+		return "", errors.New("Pengguna tidak ditemukan")
+	}
+
+	storageDir := resolveStorageDirForCovers()
+	avatarsDir := filepath.Join(storageDir, "avatars")
+	if err := os.MkdirAll(avatarsDir, 0o755); err != nil {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal membuat folder avatars: %v", err)
+		return "", err
+	}
+
+	// Bersihkan file avatar lama user jika berbeda ekstensi
+	for _, oldExt := range []string{".jpg", ".jpeg", ".png", ".webp"} {
+		_ = os.Remove(filepath.Join(avatarsDir, fmt.Sprintf("user_%d%s", idUser, oldExt)))
+	}
+
+	fileName := fmt.Sprintf("user_%d_%d%s", idUser, time.Now().Unix(), ext)
+	diskPath := filepath.Join(avatarsDir, fileName)
+	if err := os.WriteFile(diskPath, photoData, 0o644); err != nil {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal menulis file avatar user ID %d: %v", idUser, err)
+		return "", err
+	}
+
+	webPath := "/storage/avatars/" + fileName
+
+	var existingID int
+	err = conn.QueryRow("SELECT id FROM profil WHERE id_user = ? LIMIT 1", idUser).Scan(&existingID)
+	if err == nil && existingID > 0 {
+		_, err = conn.Exec("UPDATE profil SET path_file = ? WHERE id = ?", webPath, existingID)
+	} else {
+		_, err = conn.Exec("INSERT INTO profil (id_user, path_file) VALUES (?, ?)", idUser, webPath)
+	}
+	if err != nil {
+		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "Gagal menyimpan path_file ke tabel profil untuk user ID %d: %v", idUser, err)
+		return "", err
+	}
+
+	LogStatus("ProfilController", "SetProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil disimpan ke tabel profil (%s)", idUser, webPath)
+	return webPath, nil
 }
 
 func (c *ProfilController) DeleteProfilePicture(idUser int) (bool, error) {
@@ -2367,26 +2455,28 @@ func (c *ProfilController) DeleteProfilePicture(idUser int) (bool, error) {
 		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idUser, err)
 		return false, err
 	}
-	result, err := conn.Exec(`
-		UPDATE pengguna
-		SET foto_profil = NULL, foto_profil_mime = NULL
-		WHERE id_pengguna = ?`, idUser)
-	if err != nil {
-		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Gagal menghapus foto profil user ID %d: %v", idUser, err)
-		return false, err
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		var exists int
-		if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", idUser).Scan(&exists); err != nil {
-			return false, err
-		}
-		if exists == 0 {
-			return false, errors.New("Pengguna tidak ditemukan")
-		}
+
+	var oldPath string
+	_ = conn.QueryRow("SELECT path_file FROM profil WHERE id_user = ? LIMIT 1", idUser).Scan(&oldPath)
+	if strings.HasPrefix(oldPath, "/storage/") {
+		rel := strings.TrimPrefix(oldPath, "/storage/")
+		_ = os.Remove(filepath.Join(resolveStorageDirForCovers(), filepath.FromSlash(rel)))
 	}
 
-	LogStatus("ProfilController", "DeleteProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil dihapus dari tabel pengguna", idUser)
-	return true, nil
+	res, err := conn.Exec("DELETE FROM profil WHERE id_user = ?", idUser)
+	if err != nil {
+		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Gagal menghapus foto profil user ID %d dari tabel profil: %v", idUser, err)
+		return false, err
+	}
+
+	ra, _ := res.RowsAffected()
+	if ra > 0 {
+		LogStatus("ProfilController", "DeleteProfilePicture", "SUCCESS", "Foto profil user ID %d berhasil dihapus dari tabel profil", idUser)
+		return true, nil
+	}
+
+	LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "Foto profil user ID %d tidak ditemukan di tabel profil", idUser)
+	return false, nil
 }
 
 type ComicViewsController struct{}
@@ -2444,4 +2534,283 @@ func (c *ComicViewsController) GetComicViews(idComic int) (int, error) {
 
 	LogStatus("ComicViewsController", "GetComicViews", "SUCCESS", "Total view komik ID %d adalah %d views", idComic, count)
 	return count, nil
+}
+
+type PengajuanKreatorController struct{}
+
+func NewPengajuanKreatorController() *PengajuanKreatorController {
+	return &PengajuanKreatorController{}
+}
+
+func (c *PengajuanKreatorController) SubmitPengajuan(idPengguna int, alasan, pengalaman string) (*PengajuanKreatorDTO, error) {
+	if idPengguna <= 0 {
+		LogStatus("PengajuanKreatorController", "SubmitPengajuan", "FAILED", "ID pengguna tidak valid: %d", idPengguna)
+		return nil, errors.New("ID pengguna tidak valid")
+	}
+
+	alasanTrim := strings.TrimSpace(alasan)
+	pengalamanTrim := strings.TrimSpace(pengalaman)
+	if len(alasanTrim) < 20 {
+		LogStatus("PengajuanKreatorController", "SubmitPengajuan", "FAILED", "Alasan pengajuan kurang dari 20 karakter untuk user ID %d", idPengguna)
+		return nil, errors.New("Alasan pengajuan minimal 20 karakter")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "SubmitPengajuan", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idPengguna, err)
+		return nil, err
+	}
+
+	var existingID int
+	var existingStatus string
+	err = conn.QueryRow(
+		"SELECT id_pengajuan, status FROM pengajuan_kreator WHERE id_pengguna = ? AND status IN ('Pending', 'Approved') ORDER BY id_pengajuan DESC LIMIT 1",
+		idPengguna,
+	).Scan(&existingID, &existingStatus)
+	if err == nil && existingID > 0 {
+		LogStatus("PengajuanKreatorController", "SubmitPengajuan", "FAILED", "User ID %d sudah memiliki pengajuan kreator berstatus %s (ID %d)", idPengguna, existingStatus, existingID)
+		return nil, fmt.Errorf("Anda sudah memiliki pengajuan kreator berstatus %s", existingStatus)
+	}
+
+	res, err := conn.Exec(
+		"INSERT INTO pengajuan_kreator (id_pengguna, alasan, pengalaman, status, tanggal_pengajuan) VALUES (?, ?, ?, 'Pending', NOW())",
+		idPengguna, alasanTrim, pengalamanTrim,
+	)
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "SubmitPengajuan", "FAILED", "Gagal menyimpan pengajuan kreator user ID %d: %v", idPengguna, err)
+		return nil, err
+	}
+
+	newID, _ := res.LastInsertId()
+	LogStatus("PengajuanKreatorController", "SubmitPengajuan", "SUCCESS", "Pengajuan kreator ID %d berhasil dikirim oleh user ID %d", newID, idPengguna)
+	return c.GetPengajuanByID(int(newID))
+}
+
+func (c *PengajuanKreatorController) GetPengajuanByID(idPengajuan int) (*PengajuanKreatorDTO, error) {
+	if idPengajuan <= 0 {
+		LogStatus("PengajuanKreatorController", "GetPengajuanByID", "FAILED", "ID pengajuan tidak valid: %d", idPengajuan)
+		return nil, errors.New("ID pengajuan tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "GetPengajuanByID", "FAILED", "Koneksi database gagal: %v", err)
+		return nil, err
+	}
+
+	var item PengajuanKreatorDTO
+	var pengalamanNull sql.NullString
+	err = conn.QueryRow(`
+		SELECT pk.id_pengajuan, pk.id_pengguna, p.username, p.email, pk.alasan, pk.pengalaman, pk.status,
+		       DATE_FORMAT(pk.tanggal_pengajuan, '%Y-%m-%dT%H:%i:%s')
+		FROM pengajuan_kreator pk
+		JOIN pengguna p ON p.id_pengguna = pk.id_pengguna
+		WHERE pk.id_pengajuan = ? LIMIT 1`, idPengajuan).Scan(
+		&item.IdPengajuan, &item.IdPengguna, &item.Username, &item.Email,
+		&item.Alasan, &pengalamanNull, &item.Status, &item.TanggalPengajuan,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			LogStatus("PengajuanKreatorController", "GetPengajuanByID", "FAILED", "Pengajuan kreator ID %d tidak ditemukan", idPengajuan)
+			return nil, nil
+		}
+		LogStatus("PengajuanKreatorController", "GetPengajuanByID", "FAILED", "Gagal mengambil pengajuan ID %d: %v", idPengajuan, err)
+		return nil, err
+	}
+	item.Pengalaman = pengalamanNull.String
+	LogStatus("PengajuanKreatorController", "GetPengajuanByID", "SUCCESS", "Pengajuan kreator ID %d berhasil diambil", idPengajuan)
+	return &item, nil
+}
+
+func (c *PengajuanKreatorController) GetPengajuanByUser(idPengguna int) (*PengajuanKreatorDTO, error) {
+	if idPengguna <= 0 {
+		LogStatus("PengajuanKreatorController", "GetPengajuanByUser", "FAILED", "ID pengguna tidak valid: %d", idPengguna)
+		return nil, errors.New("ID pengguna tidak valid")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "GetPengajuanByUser", "FAILED", "Koneksi database gagal untuk user ID %d: %v", idPengguna, err)
+		return nil, err
+	}
+
+	var item PengajuanKreatorDTO
+	var pengalamanNull sql.NullString
+	err = conn.QueryRow(`
+		SELECT pk.id_pengajuan, pk.id_pengguna, p.username, p.email, pk.alasan, pk.pengalaman, pk.status,
+		       DATE_FORMAT(pk.tanggal_pengajuan, '%Y-%m-%dT%H:%i:%s')
+		FROM pengajuan_kreator pk
+		JOIN pengguna p ON p.id_pengguna = pk.id_pengguna
+		WHERE pk.id_pengguna = ?
+		ORDER BY pk.id_pengajuan DESC LIMIT 1`, idPengguna).Scan(
+		&item.IdPengajuan, &item.IdPengguna, &item.Username, &item.Email,
+		&item.Alasan, &pengalamanNull, &item.Status, &item.TanggalPengajuan,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			LogStatus("PengajuanKreatorController", "GetPengajuanByUser", "SUCCESS", "User ID %d belum memiliki pengajuan kreator", idPengguna)
+			return nil, nil
+		}
+		LogStatus("PengajuanKreatorController", "GetPengajuanByUser", "FAILED", "Gagal mengambil pengajuan user ID %d: %v", idPengguna, err)
+		return nil, err
+	}
+	item.Pengalaman = pengalamanNull.String
+	LogStatus("PengajuanKreatorController", "GetPengajuanByUser", "SUCCESS", "Pengajuan kreator user ID %d berhasil diambil (status: %s)", idPengguna, item.Status)
+	return &item, nil
+}
+
+func (c *PengajuanKreatorController) GetAllPengajuan(statusFilter string) ([]PengajuanKreatorDTO, error) {
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "GetAllPengajuan", "FAILED", "Koneksi database gagal: %v", err)
+		return nil, err
+	}
+
+	query := `
+		SELECT pk.id_pengajuan, pk.id_pengguna, p.username, p.email, pk.alasan, pk.pengalaman, pk.status,
+		       DATE_FORMAT(pk.tanggal_pengajuan, '%Y-%m-%dT%H:%i:%s')
+		FROM pengajuan_kreator pk
+		JOIN pengguna p ON p.id_pengguna = pk.id_pengguna`
+	args := make([]interface{}, 0)
+
+	filterTrim := strings.TrimSpace(statusFilter)
+	if filterTrim != "" && !strings.EqualFold(filterTrim, "all") {
+		query += " WHERE pk.status = ?"
+		args = append(args, filterTrim)
+	}
+	query += " ORDER BY pk.id_pengajuan DESC"
+
+	rows, err := conn.Query(query, args...)
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "GetAllPengajuan", "FAILED", "Gagal query daftar pengajuan kreator: %v", err)
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]PengajuanKreatorDTO, 0)
+	for rows.Next() {
+		var item PengajuanKreatorDTO
+		var pengalamanNull sql.NullString
+		if err := rows.Scan(
+			&item.IdPengajuan, &item.IdPengguna, &item.Username, &item.Email,
+			&item.Alasan, &pengalamanNull, &item.Status, &item.TanggalPengajuan,
+		); err != nil {
+			LogStatus("PengajuanKreatorController", "GetAllPengajuan", "FAILED", "Gagal scan pengajuan kreator: %v", err)
+			return nil, err
+		}
+		item.Pengalaman = pengalamanNull.String
+		list = append(list, item)
+	}
+
+	LogStatus("PengajuanKreatorController", "GetAllPengajuan", "SUCCESS", "Berhasil mengambil %d data pengajuan kreator", len(list))
+	return list, nil
+}
+
+func (c *PengajuanKreatorController) ProcessPengajuan(idPengajuan int, nextStatus string) (bool, error) {
+	if idPengajuan <= 0 {
+		LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "ID pengajuan tidak valid: %d", idPengajuan)
+		return false, errors.New("ID pengajuan tidak valid")
+	}
+
+	nextNorm := strings.TrimSpace(nextStatus)
+	if !strings.EqualFold(nextNorm, "Approved") && !strings.EqualFold(nextNorm, "Rejected") {
+		LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Status tidak valid '%s' untuk pengajuan ID %d", nextStatus, idPengajuan)
+		return false, errors.New("Status harus 'Approved' atau 'Rejected'")
+	}
+	if strings.EqualFold(nextNorm, "Approved") {
+		nextNorm = "Approved"
+	} else {
+		nextNorm = "Rejected"
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Koneksi database gagal untuk pengajuan ID %d: %v", idPengajuan, err)
+		return false, err
+	}
+
+	tx, err := conn.Begin()
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Gagal memulai transaksi untuk pengajuan ID %d: %v", idPengajuan, err)
+		return false, err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	var idPengguna int
+	var currentStatus string
+	err = tx.QueryRow("SELECT id_pengguna, status FROM pengajuan_kreator WHERE id_pengajuan = ? LIMIT 1", idPengajuan).Scan(&idPengguna, &currentStatus)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Pengajuan ID %d tidak ditemukan", idPengajuan)
+			return false, errors.New("Pengajuan kreator tidak ditemukan")
+		}
+		LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Gagal membaca pengajuan ID %d: %v", idPengajuan, err)
+		return false, err
+	}
+	if currentStatus != "Pending" {
+		LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Pengajuan ID %d sudah diproses dengan status %s", idPengajuan, currentStatus)
+		return false, fmt.Errorf("Pengajuan sudah berstatus %s", currentStatus)
+	}
+
+	_, err = tx.Exec("UPDATE pengajuan_kreator SET status = ? WHERE id_pengajuan = ?", nextNorm, idPengajuan)
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Gagal update status pengajuan ID %d: %v", idPengajuan, err)
+		return false, err
+	}
+
+	if nextNorm == "Approved" {
+		if _, err = tx.Exec("UPDATE pengguna SET role = 'Kreator' WHERE id_pengguna = ? AND role != 'Admin'", idPengguna); err != nil {
+			LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Gagal update role pengguna ID %d menjadi Kreator: %v", idPengguna, err)
+			return false, err
+		}
+		if _, err = tx.Exec("INSERT INTO upgrade_kreator (id_pengajuan, id_pengguna, tanggal_upgrade) VALUES (?, ?, NOW())", idPengajuan, idPengguna); err != nil {
+			LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Gagal mencatat upgrade_kreator untuk pengajuan ID %d: %v", idPengajuan, err)
+			return false, err
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "Gagal commit transaksi pengajuan ID %d: %v", idPengajuan, err)
+		return false, err
+	}
+
+	LogStatus("PengajuanKreatorController", "ProcessPengajuan", "SUCCESS", "Pengajuan kreator ID %d berhasil diproses menjadi %s (user ID %d)", idPengajuan, nextNorm, idPengguna)
+	return true, nil
+}
+
+func (c *PengajuanKreatorController) GetAllUpgradeKreator() ([]UpgradeKreatorDTO, error) {
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "GetAllUpgradeKreator", "FAILED", "Koneksi database gagal: %v", err)
+		return nil, err
+	}
+
+	rows, err := conn.Query(`
+		SELECT uk.id_upgrade, uk.id_pengajuan, uk.id_pengguna, p.username, p.email,
+		       DATE_FORMAT(uk.tanggal_upgrade, '%Y-%m-%dT%H:%i:%s')
+		FROM upgrade_kreator uk
+		JOIN pengguna p ON p.id_pengguna = uk.id_pengguna
+		ORDER BY uk.id_upgrade DESC`)
+	if err != nil {
+		LogStatus("PengajuanKreatorController", "GetAllUpgradeKreator", "FAILED", "Gagal query tabel upgrade_kreator: %v", err)
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]UpgradeKreatorDTO, 0)
+	for rows.Next() {
+		var item UpgradeKreatorDTO
+		if err := rows.Scan(&item.IdUpgrade, &item.IdPengajuan, &item.IdPengguna, &item.Username, &item.Email, &item.TanggalUpgrade); err != nil {
+			LogStatus("PengajuanKreatorController", "GetAllUpgradeKreator", "FAILED", "Gagal scan data upgrade_kreator: %v", err)
+			return nil, err
+		}
+		list = append(list, item)
+	}
+
+	LogStatus("PengajuanKreatorController", "GetAllUpgradeKreator", "SUCCESS", "Berhasil mengambil %d riwayat upgrade kreator", len(list))
+	return list, nil
 }

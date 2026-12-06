@@ -485,7 +485,7 @@ export function frontProfile() {
                 updateAvatarActionState(true);
             } else {
                 syncAvatarImages(resolveAvatarPath(data.path_file || DEFAULT_AVATAR));
-                updateAvatarActionState(false);
+                updateAvatarActionState(Boolean(data.is_custom));
             }
         } catch (error) {
             console.error("Gagal mengambil avatar:", error);

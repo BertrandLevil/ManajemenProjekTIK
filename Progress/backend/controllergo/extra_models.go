@@ -105,9 +105,31 @@ type UserDTO struct {
 }
 
 type ProfilDTO struct {
+	Id        int    `json:"id"`
 	IdUser    int    `json:"user_id"`
-	PhotoData []byte `json:"photo_data"`
-	MimeType  string `json:"mime_type"`
+	PathFile  string `json:"path_file"`
+	PhotoData []byte `json:"photo_data,omitempty"`
+	MimeType  string `json:"mime_type,omitempty"`
+}
+
+type PengajuanKreatorDTO struct {
+	IdPengajuan      int    `json:"id"`
+	IdPengguna       int    `json:"user_id"`
+	Username         string `json:"username"`
+	Email            string `json:"email"`
+	Alasan           string `json:"reason"`
+	Pengalaman       string `json:"experience"`
+	Status           string `json:"status"`
+	TanggalPengajuan string `json:"created_at"`
+}
+
+type UpgradeKreatorDTO struct {
+	IdUpgrade      int    `json:"id"`
+	IdPengajuan    int    `json:"request_id"`
+	IdPengguna     int    `json:"user_id"`
+	Username       string `json:"username"`
+	Email          string `json:"email"`
+	TanggalUpgrade string `json:"upgraded_at"`
 }
 
 type ComicViewDTO struct {
