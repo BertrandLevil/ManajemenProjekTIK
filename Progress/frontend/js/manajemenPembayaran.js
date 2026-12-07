@@ -169,7 +169,7 @@ export function frontManajemenPembayaran() {
                     <article class="mp-stat-card">
                         <div class="mp-stat-icon">${ICONS.wallet}</div>
                         <div>
-                            <div class="mp-stat-label">Nominal Berstatus Berhasil (Demo)</div>
+                            <div class="mp-stat-label">Nominal Berstatus Berhasil</div>
                             <div class="mp-stat-value" id="mp-stat-revenue">Rp0</div>
                             <div class="mp-stat-sub" id="mp-stat-total">0 total transaksi</div>
                         </div>
