@@ -309,3 +309,19 @@
   color: var(--muted);
   text-align: center;
 }
+
+.cover-premium-badge {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  padding: 4px 8px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 6px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.92), rgba(217, 119, 6, 0.95));
+  color: #111827;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}

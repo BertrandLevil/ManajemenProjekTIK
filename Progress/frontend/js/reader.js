@@ -3,6 +3,13 @@ import { header, setupSidebar } from "./header.js";
 import { frontReview } from "./review.js";
 import { getApiBase, getAllComics, mapApiComicToLocal, normalizeVerificationStatus } from "./comicData.js";
 import { updateThemeButton } from "./theme.js";
+import {
+    getViewerAccessState,
+    isChapterLockedForViewer,
+    renderAdBanner,
+    renderPremiumPaywall,
+    syncAdSlots
+} from "./premiumAccess.js";
 
 export async function frontReader() {
     const app = document.getElementById("app");
@@ -42,6 +49,7 @@ export async function frontReader() {
     const isLoggedIn = localStorage.getItem("comicid_logged_in") === "true";
     const viewerRole = localStorage.getItem("comicid_logged_in_role");
     const viewerId = Number(localStorage.getItem("comicid_user_id") || 0);
+    const accessState = await getViewerAccessState({ refresh: true });
     const verificationStatus = normalizeVerificationStatus(comic.verificationStatus);
     const canPreviewUnverified = isLoggedIn && (
         viewerRole === "Admin" ||
@@ -132,6 +140,7 @@ export async function frontReader() {
         const nextChapter = chapterNumber < totalChapters
             ? { chapter_number: chapterNumber + 1 }
             : null;
+        const chapterLocked = isChapterLockedForViewer(comic, chapterNumber, accessState);
 
         app.innerHTML = `
             ${header()}
@@ -162,11 +171,19 @@ export async function frontReader() {
                     nextChapter
                 )}
 
+                <div data-ad-slot-container="reader" ${chapterLocked || accessState.hasAdFreeAccess ? "hidden" : ""}>
+                    ${!chapterLocked ? renderAdBanner("reader", accessState) : ""}
+                </div>
+
                 <section class="reader-content" id="reader-pdf-content">
                     <p class="reader-loading">
                         Memuat halaman chapter...
                     </p>
                 </section>
+
+                <div data-ad-slot-container="reader" ${chapterLocked || accessState.hasAdFreeAccess ? "hidden" : ""}>
+                    ${!chapterLocked ? renderAdBanner("reader", accessState) : ""}
+                </div>
 
                 ${createNavigation(
                     comic.id,
@@ -186,10 +203,18 @@ export async function frontReader() {
 
         frontReview(comic, chapterNumber);
         updateThemeButtonIfAvailable();
+        if (!chapterLocked) {
+            syncAdSlots(accessState);
+        }
 
         const readerContent = document.getElementById(
             "reader-pdf-content"
         );
+
+        if (chapterLocked) {
+            readerContent.innerHTML = renderPremiumPaywall(comic, chapterNumber, accessState);
+            return;
+        }
 
         if (!currentChapter) {
             readerContent.innerHTML = `
@@ -207,10 +232,10 @@ export async function frontReader() {
             const chapterId = Number(currentChapter.id);
 
             if (chapterId > 0) {
-                await renderChapterImages(chapterId);
+                const loadedOk = await renderChapterImages(chapterId, comic, chapterNumber, accessState);
 
                 const userId = parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
-                if (userId > 0 && verificationStatus === "Approved") {
+                if (loadedOk && userId > 0 && verificationStatus === "Approved") {
                     fetch(`${apiBase}/api/history`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
@@ -382,15 +407,24 @@ function createNavigation(comicId, previous, next) {
     `;
 }
 
-async function renderChapterImages(chapterId) {
+async function renderChapterImages(chapterId, comic, chapterNumber, accessState) {
     const container = document.getElementById("reader-pdf-content");
 
-    if (!container) return;
+    if (!container) return false;
 
     const apiBase = getApiBase();
+    const userQuery = accessState?.userId ? `&user_id=${encodeURIComponent(accessState.userId)}` : "";
     const response = await fetch(
-        `${apiBase}/api/chapter-pages?chapter_id=${chapterId}`
+        `${apiBase}/api/chapter-pages?chapter_id=${chapterId}${userQuery}`
     );
+
+    if (response.status === 403) {
+        const forbidden = await response.json().catch(() => ({}));
+        if (forbidden?.premium_required) {
+            container.innerHTML = renderPremiumPaywall(comic, chapterNumber, accessState);
+            return false;
+        }
+    }
 
     if (!response.ok) {
         throw new Error(`Gagal mengambil halaman: HTTP ${response.status}`);
@@ -413,7 +447,7 @@ async function renderChapterImages(chapterId) {
                 <p>Silakan kembali lagi nanti.</p>
             </div>
         `;
-        return;
+        return true;
     }
 
     container.innerHTML = "";
@@ -442,6 +476,7 @@ async function renderChapterImages(chapterId) {
         wrapper.appendChild(image);
         container.appendChild(wrapper);
     });
+    return true;
 }
 
 function normalizeImageUrl(filePath) {

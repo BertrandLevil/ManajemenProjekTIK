@@ -14,6 +14,8 @@ export const comics = [
         status: "End",
         isTrending: true,
         isPopular: true,
+        isPremium: true,
+        freeChapters: 3,
         description: "Manhwa Solo Leveling yang dibuat oleh komikus bernama Chugong ini bercerita tentang 10 tahun yang lalu setelah Gerbang yang menghubungkan dunia nyata dengan dunia monster terbuka beberapa orang biasa setiap hari menerima kekuatan untuk berburu monster di dalam Gerbang. Mereka dikenal sebagai Pemburu. Namun tidak semua Pemburu kuat, Nama saya Sung JinWoo seorang Pemburu peringkat E Saya seseorang yang harus mempertaruhkan nyawanya di ruang bawah tanah paling rendah Terlemah di Dunia. Tidak memiliki keterampilan apa pun untuk ditampilkan saya hampir tidak mendapatkan uang yang dibutuhkan dengan bertarung di ruang bawah tanah berlevel rendah. Setidaknya sampai saya menemukan ruang bawah tanah tersembunyi dengan kesulitan tersulit dalam ruang bawah tanah peringkat D. Pada akhirnya saat aku menerima kematian tibatiba aku menerima kekuatan aneh log pencarian yang hanya bisa kulihat rahasia untuk naik level yang hanya aku yang tahu. Jika saya berlatih sesuai dengan pencarian saya dan monster yang diburu level saya akan naik Berubah dari Hunter terlemah menjadi Hunter S rank terkuat.",
         cover: "../assets/coverComic/Solev.jpg"
     },
@@ -49,6 +51,8 @@ export const comics = [
         status: "End",
         isTrending: true,
         isPopular: true,
+        isPremium: true,
+        freeChapters: 3,
         description: "Dalam novel “Kaisar dan Saintess,” pemeran utama pria dan pemeran utama wanita mampu mengalahkan naga dan iblis terkutuk, serta bos terakhir di cerita tersebut dengan cinta mereka yang indah. “…Haha. Aku lebih baik mati sekarang, jadi aku bisa pergi dengan tenang.” Daripada memiliki masa depan yang cemerlang dan dipuji sebagai penyihir jenius, aku hanya ingin masa depan yang aman di mana aku bisa memiliki masa pensiun yang nyaman … Itulah yang kuinginkan, tapi ketika dunia ini berakhir, akulah bos terakhirnya. Tolong, biarkan aku hidup … Namun, “Tunggu, bukankah ini pemeran utama pria, Siegren?” “Kenapa dia ada di sini?” Siegren, pemeran pria heroik yang akan menyelamatkan dunia, sedang sekarat tepat di depan mataku? Pemeran pria yang pikiran dan tubuhnya compang-camping karena berguling-guling di medan perang. “Siegren, aku yakin kau akan memiliki banyak hal untuk dilakukan di masa depan.” “Aku berjanji akan membantumu mencapainya.” Ketika aku melihat luka Siegren, aku membuat janji. Orang ini, yang menderita karena kalimat yang kutulis. Aku berjanji untuk memberinya kebahagiaan, masa depan yang cemerlang, dan kehidupan yang nyaman.",
         cover: "../assets/coverComic/AuthorofMyOwnDestiny.webp"
     },
@@ -83,6 +87,8 @@ export const comics = [
         color: "teal",
         status: "New",
         isTrending: true,
+        isPremium: true,
+        freeChapters: 3,
         description: "Tumbuh dalam kemiskinan, Sunny tidak pernah mengharapkan hal baik dari kehidupan. Namun, bahkan dia pun tidak menduga akan terpilih oleh Nightmare Spell dan menjadi salah satu dari Awakened. Kelompok elit orang-orang yang diberkahi dengan kekuatan supernatural. Berpindah ke dunia sihir yang hancur, ia mendapati dirinya menghadapi monster-monster mengerikan dan para Awakened lainnya dalam pertempuran maut untuk bertahan hidup. Lebih buruk lagi, kekuatan bayangan yang ia terima ternyata memiliki efek samping kecil dan berpotensi fatal. Tapi itu tidak akan menghentikannya. Terlahir sebagai budak. Ditakdirkan untuk mati. Dia memilih untuk bertahan hidup. Tidak peduli berapa pun harganya",
         cover: "../assets/coverComic/ShadowSlave.webp"
     },

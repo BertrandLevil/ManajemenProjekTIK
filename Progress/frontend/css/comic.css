@@ -689,3 +689,42 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+
+.detail-badge.is-premium {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.38);
+    color: #f59e0b;
+}
+
+.detail-read-btn.is-locked {
+    background: linear-gradient(135deg, #d97706, #b45309);
+}
+
+.detail-chapter-item.is-premium-locked {
+    border-color: rgba(245, 158, 11, 0.35);
+    background: color-mix(in srgb, var(--surface-2) 86%, rgba(245, 158, 11, 0.12));
+}
+
+.chapter-premium-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    border: 1px solid transparent;
+}
+
+.chapter-premium-badge.is-locked {
+    color: #f59e0b;
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.4);
+}
+
+.chapter-premium-badge.is-unlocked {
+    color: #22c55e;
+    background: rgba(34, 197, 94, 0.12);
+    border-color: rgba(34, 197, 94, 0.35);
+}

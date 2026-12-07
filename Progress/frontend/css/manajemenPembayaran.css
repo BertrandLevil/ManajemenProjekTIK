@@ -794,3 +794,172 @@
     .mp-royalty-fields { grid-template-columns: 1fr; }
     .mp-royalty-form-actions { align-items: flex-start; flex-direction: column; }
 }
+
+/* Ad Banner Manager Tab */
+.mp-ads-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin-bottom: 1.25rem;
+}
+
+.mp-ad-form-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
+.mp-ad-form-head h3 {
+    margin: 0;
+}
+
+.mp-ad-live-preview-box {
+    padding: 0.9rem 1rem;
+    margin-bottom: 1rem;
+    border: 1px dashed var(--line);
+    background: var(--bg);
+}
+
+.mp-ad-preview-label {
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+}
+
+.mp-ad-live-preview-box .cid-ad-banner {
+    margin: 0;
+}
+
+.mp-ad-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+}
+
+.mp-ad-field-wide {
+    grid-column: 1 / -1;
+}
+
+.mp-ad-image-inputs {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+}
+
+.mp-ad-image-inputs input[type="text"] {
+    flex: 1;
+    min-width: 220px;
+}
+
+.mp-ad-upload-btn {
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.mp-ad-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.4rem;
+}
+
+.mp-ad-options-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.85rem;
+    margin-top: 0.95rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--line);
+}
+
+.mp-ad-slots-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+}
+
+.mp-ad-group-label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--muted);
+}
+
+.mp-ad-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mp-ad-check input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--accent, #8b5cf6);
+}
+
+.mp-ads-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin-top: 1.25rem;
+}
+
+.mp-ad-item-card {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    padding: 0.95rem;
+}
+
+.mp-ad-item-card.is-inactive {
+    opacity: 0.72;
+}
+
+.mp-ad-item-preview .cid-ad-banner {
+    margin: 0 0 0.8rem;
+}
+
+.mp-ad-item-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.mp-ad-item-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+.mp-ad-item-meta strong {
+    color: var(--text);
+}
+
+.mp-ad-item-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+@media (max-width: 760px) {
+    .mp-ads-stats,
+    .mp-ad-fields {
+        grid-template-columns: 1fr;
+    }
+}

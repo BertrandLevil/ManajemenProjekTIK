@@ -26,6 +26,7 @@ export function comicCard(comic, rankLabel = "") {
 
                 <span class="cover-tag">${comic.category}</span>
                 <span class="cover-status">${comic.status}</span>
+                ${comic.isPremium ? `<span class="cover-premium-badge" title="${Number(comic.freeChapters) > 0 ? `Gratis Ch. 1–${Number(comic.freeChapters)} · Premium Ch. ${Number(comic.freeChapters) + 1}+` : "Konten Khusus Premium"}">★ PREMIUM</span>` : ""}
                 ${rankLabel ? `<span class="trending-rank-badge">${rankLabel}</span>` : ""}
             </a>
 

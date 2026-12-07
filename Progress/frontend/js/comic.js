@@ -3,6 +3,14 @@ import { header, setupSidebar } from "./header.js";
 import { frontReview } from "./review.js";
 import { getApiBase, getAllComics, mapApiComicToLocal, normalizeVerificationStatus } from "./comicData.js";
 import { updateThemeButton } from "./theme.js";
+import {
+    getViewerAccessState,
+    isChapterPremiumTier,
+    isChapterLockedForViewer,
+    getPremiumRuleLabel,
+    renderAdBanner,
+    syncAdSlots
+} from "./premiumAccess.js";
 
 const DETAIL_ICONS = {
     arrowLeft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
@@ -19,7 +27,9 @@ const DETAIL_ICONS = {
     chevronLeft: '<path d="m15 18-6-6 6-6"/>',
     chevronRight: '<path d="m9 18 6-6-6-6"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
-    sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>'
+    sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
+    lock: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    crown: '<path d="M3 18h18"/><path d="m5 15-2-8 5 4 4-6 4 6 5-4-2 8H5Z"/>'
 };
 
 function renderIcon(name, size = 16, filled = false, extraClass = "") {
@@ -80,6 +90,7 @@ export async function frontComicDetail() {
     const isLoggedIn = localStorage.getItem("comicid_logged_in") === "true";
     const viewerRole = localStorage.getItem("comicid_logged_in_role");
     const viewerId = Number(localStorage.getItem("comicid_user_id") || 0);
+    const accessState = await getViewerAccessState({ refresh: true });
     const verificationStatus = normalizeVerificationStatus(comic.verificationStatus);
     const canPreviewUnverified = isLoggedIn && (
         viewerRole === "Admin" ||
@@ -297,13 +308,21 @@ export async function frontComicDetail() {
 
         const chapterItems = pageChapters.map(chapter => {
             const isLatest = totalChapters > 0 && chapter === totalChapters;
+            const isPremiumCh = isChapterPremiumTier(comic, chapter);
+            const isLocked = isChapterLockedForViewer(comic, chapter, accessState);
+            const badgeHtml = isLocked
+                ? `<span class="chapter-premium-badge is-locked" title="Khusus anggota Premium">${renderIcon("lock", 12)}<span>Premium</span></span>`
+                : isPremiumCh
+                    ? `<span class="chapter-premium-badge is-unlocked" title="Terbuka untuk akun Anda">${renderIcon("crown", 12)}<span>Premium</span></span>`
+                    : isLatest
+                        ? `<span class="chapter-latest-badge">BARU</span>`
+                        : renderIcon("chevronRight", 14, false, "chapter-arrow");
+
             return `
-                <a class="detail-chapter-item ${isLatest ? "is-latest" : ""}"
+                <a class="detail-chapter-item ${isLatest ? "is-latest" : ""} ${isLocked ? "is-premium-locked" : ""}"
                     href="reader.html?id=${encodeURIComponent(comic.id)}&ep=${chapter}">
                     <span class="chapter-number">Ch. ${chapter}</span>
-                    ${isLatest
-                        ? `<span class="chapter-latest-badge">BARU</span>`
-                        : renderIcon("chevronRight", 14, false, "chapter-arrow")}
+                    ${badgeHtml}
                 </a>
             `;
         });
@@ -462,13 +481,19 @@ export async function frontComicDetail() {
                                         ${renderIcon("eye", 14)}
                                         <span id="comic-views-count">- views</span>
                                     </span>
+                                    ${comic.isPremium ? `
+                                        <span class="detail-badge is-premium" title="${escapeHTML(getPremiumRuleLabel(comic))}">
+                                            ${renderIcon("crown", 14)}
+                                            <span>${escapeHTML(getPremiumRuleLabel(comic))}</span>
+                                        </span>
+                                    ` : ""}
                                 </div>
 
                                 <div class="detail-actions">
                                     ${totalChapters > 0 ? `
-                                        <a class="detail-read-btn" href="reader.html?id=${encodeURIComponent(comic.id)}&ep=1">
-                                            ${renderIcon("bookOpen", 16)}
-                                            <span>Mulai Baca Ch. 1</span>
+                                        <a class="detail-read-btn ${isChapterLockedForViewer(comic, 1, accessState) ? "is-locked" : ""}" href="reader.html?id=${encodeURIComponent(comic.id)}&ep=1">
+                                            ${renderIcon(isChapterLockedForViewer(comic, 1, accessState) ? "lock" : "bookOpen", 16)}
+                                            <span>${isChapterLockedForViewer(comic, 1, accessState) ? "Baca Ch. 1 (Premium)" : "Mulai Baca Ch. 1"}</span>
                                         </a>
                                     ` : ""}
 
@@ -521,6 +546,10 @@ export async function frontComicDetail() {
                     </div>
                 </section>
 
+                <div data-ad-slot-container="detail" ${accessState.hasAdFreeAccess ? "hidden" : ""}>
+                    ${renderAdBanner("detail", accessState)}
+                </div>
+
                 <section class="detail-section">
                     <div class="detail-section-heading">
                         <div class="chapter-heading-left">
@@ -555,11 +584,19 @@ export async function frontComicDetail() {
                     <div id="detail-chapters"></div>
                 </section>
 
+                <div data-ad-slot-container="detail" ${accessState.hasAdFreeAccess ? "hidden" : ""}>
+                    ${renderAdBanner("detail", accessState)}
+                </div>
+
                 <section class="detail-section">
                     <p class="detail-eyebrow">PENILAIAN PEMBACA</p>
                     <h2>Rating Komik</h2>
                     <div id="detail-ratings"></div>
                 </section>
+
+                <div data-ad-slot-container="detail" ${accessState.hasAdFreeAccess ? "hidden" : ""}>
+                    ${renderAdBanner("detail", accessState)}
+                </div>
 
                 <section class="detail-section">
                     <p class="detail-eyebrow">DISKUSI PEMBACA</p>
@@ -572,6 +609,7 @@ export async function frontComicDetail() {
         setupSidebar();
         updateThemeButton();
         updateBookmarkButton();
+        syncAdSlots(accessState);
 
         document
             .getElementById("comic-bookmark-btn")

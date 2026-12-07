@@ -24,6 +24,8 @@ type KomikDTO struct {
 	Cover              string   `json:"cover"`
 	IsTrending         bool     `json:"is_trending"`
 	IsPopular          bool     `json:"is_popular"`
+	IsPremium          bool     `json:"is_premium"`
+	FreeChapters       int      `json:"free_chapters"`
 	RatingRataRata     float64  `json:"rating"`
 	TotalChapters      int      `json:"total_chapters"`
 	Categories         []string `json:"categories"`

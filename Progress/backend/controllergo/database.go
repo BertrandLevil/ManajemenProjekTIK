@@ -119,10 +119,115 @@ func ensureRoyaltySchema(conn *sql.DB) {
 	}
 }
 
+func ensureKomikPremiumSchema(conn *sql.DB) {
+	if conn == nil {
+		return
+	}
+
+	colExists := func(col string) bool {
+		var cnt int
+		err := conn.QueryRow(
+			`SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+			 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'komik' AND COLUMN_NAME = ?`,
+			col,
+		).Scan(&cnt)
+		return err == nil && cnt > 0
+	}
+
+	if !colExists("is_premium") {
+		if _, err := conn.Exec(`ALTER TABLE komik ADD COLUMN is_premium TINYINT(1) NOT NULL DEFAULT 0`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom komik.is_premium: %v", err)
+		} else {
+			LogStatus("DatabaseConnection", "EnsureSchema", "SUCCESS", "Kolom komik.is_premium ditambahkan")
+		}
+	}
+	if !colExists("free_chapters") {
+		if _, err := conn.Exec(`ALTER TABLE komik ADD COLUMN free_chapters INT NOT NULL DEFAULT 0`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom komik.free_chapters: %v", err)
+		} else {
+			LogStatus("DatabaseConnection", "EnsureSchema", "SUCCESS", "Kolom komik.free_chapters ditambahkan")
+		}
+	}
+}
+
+func ensureAdBannerSchema(conn *sql.DB) {
+	if conn == nil {
+		return
+	}
+
+	if _, err := conn.Exec(`
+		CREATE TABLE IF NOT EXISTS iklan_banner (
+			id BIGINT NOT NULL AUTO_INCREMENT,
+			badge_text VARCHAR(60) NOT NULL DEFAULT 'IKLAN COMICID',
+			title VARCHAR(180) NOT NULL,
+			description VARCHAR(400) NOT NULL DEFAULT '',
+			cta_text VARCHAR(60) NOT NULL DEFAULT 'Aktifkan Premium',
+			target_url VARCHAR(500) NOT NULL DEFAULT 'premium.html',
+			image_url LONGTEXT DEFAULT NULL,
+			slots VARCHAR(120) NOT NULL DEFAULT 'home,detail,reader',
+			accent_theme VARCHAR(30) NOT NULL DEFAULT 'gold',
+			is_active TINYINT(1) NOT NULL DEFAULT 1,
+			sort_order INT NOT NULL DEFAULT 1,
+			clicks BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			impressions BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			created_by INT DEFAULT NULL,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (id),
+			KEY idx_iklan_banner_active (is_active, sort_order, id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+	`); err != nil {
+		LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal membuat tabel iklan_banner: %v", err)
+		return
+	}
+
+	if _, err := conn.Exec(`
+		INSERT INTO iklan_banner (badge_text, title, description, cta_text, target_url, image_url, slots, accent_theme, is_active, sort_order)
+		SELECT 'IKLAN COMICID PREMIUM',
+		       'Baca Tanpa Iklan & Buka Semua Chapter Eksklusif',
+		       'Aktifkan keanggotaan Premium untuk menyembunyikan seluruh banner iklan dan mengakses chapter terkunci tanpa batas.',
+		       'Aktifkan Premium',
+		       'premium.html',
+		       '../assets/ads/banner-premium.svg',
+		       'home,detail,reader',
+		       'gold',
+		       1,
+		       1
+		WHERE NOT EXISTS (SELECT 1 FROM iklan_banner)
+	`); err != nil {
+		LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menyiapkan banner iklan default 1: %v", err)
+	}
+
+	if _, err := conn.Exec(`
+		INSERT INTO iklan_banner (badge_text, title, description, cta_text, target_url, image_url, slots, accent_theme, is_active, sort_order)
+		SELECT 'SPONSOR FESTIVAL KREATOR',
+		       'Dukung Karya Kreator Lokal & Jelajahi Seri Terbaru',
+		       'Temukan komik original pilihan setiap minggu di ComicID dan ikuti perkembangan chapter favoritmu.',
+		       'Jelajahi Trending',
+		       'trending.html',
+		       '../assets/ads/banner-festival.svg',
+		       'home,detail',
+		       'violet',
+		       1,
+		       2
+		WHERE (SELECT COUNT(*) FROM iklan_banner) = 1
+	`); err != nil {
+		LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menyiapkan banner iklan default 2: %v", err)
+	}
+
+	_, _ = conn.Exec(`
+		UPDATE iklan_banner
+		SET badge_text = REPLACE(badge_text, ' • ', ' ')
+		WHERE badge_text LIKE '% • %'
+	`)
+}
+
 func ensureAllSchemas(conn *sql.DB) {
 	ensureKomikVerificationSchema(conn)
+	ensureKomikPremiumSchema(conn)
 	ensureTransaksiSchema(conn)
 	ensureRoyaltySchema(conn)
+	ensureAdBannerSchema(conn)
 }
 
 func getEnv(key, defaultVal string) string {

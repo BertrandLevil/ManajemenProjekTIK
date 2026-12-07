@@ -488,6 +488,25 @@ export function frontManajemenDataKomik() {
                                 ></textarea>
                             </div>
 
+                            <div class="comic-form-group mk-premium-box">
+                                <label class="mk-premium-toggle">
+                                    <input type="checkbox" id="comic-is-premium" name="is_premium">
+                                    <span>Aktifkan Pembatasan Konten Premium</span>
+                                </label>
+                                <div class="mk-premium-chapters-row" id="comic-free-chapters-row" hidden>
+                                    <label for="comic-free-chapters">Jumlah Chapter Gratis Awal</label>
+                                    <input
+                                        type="number"
+                                        id="comic-free-chapters"
+                                        name="free_chapters"
+                                        min="0"
+                                        max="9999"
+                                        value="3"
+                                    >
+                                    <small>Contoh: isi 3 agar Chapter 1–3 gratis dan Chapter 4+ terkunci khusus anggota Premium (isi 0 untuk mengunci semua chapter).</small>
+                                </div>
+                            </div>
+
                             <div class="comic-form-row">
                                 <div class="comic-form-group">
                                     <label for="comic-color">Warna Identitas</label>
@@ -685,7 +704,7 @@ export function frontManajemenDataKomik() {
     }
 
     async function loadChapterPages(chapterId) {
-        const response = await fetch(`${apiBase}/api/chapter-pages?chapter_id=${encodeURIComponent(chapterId)}`);
+        const response = await fetch(`${apiBase}/api/chapter-pages?chapter_id=${encodeURIComponent(chapterId)}&user_id=${encodeURIComponent(creatorId)}`);
         const result = await response.json();
 
         if (!response.ok || !result.success) {
@@ -893,7 +912,10 @@ export function frontManajemenDataKomik() {
                                                     <a href="comic.html?id=${encodeURIComponent(comic.id)}" class="mk-table-title">
                                                         ${escapeHTML(comic.title)}
                                                     </a>
-                                                    <div class="mk-table-sub">${escapeHTML(comic.author)}</div>
+                                                    <div class="mk-table-sub">
+                                                        ${escapeHTML(comic.author)}
+                                                        ${comic.isPremium ? `<span class="mk-premium-pill">Premium (${Number(comic.freeChapters) > 0 ? `Gratis 1–${Number(comic.freeChapters)}` : "Semua Terkunci"})</span>` : ""}
+                                                    </div>
                                                 </div>
                                             </div>
                                         </td>
@@ -967,6 +989,7 @@ export function frontManajemenDataKomik() {
                             <div class="mk-comic-body">
                                 <div class="mk-verif-row">
                                     <span class="mk-verif-badge ${verif.cls}">${verif.icon} ${verif.label}</span>
+                                    ${comic.isPremium ? `<span class="mk-premium-pill">${Number(comic.freeChapters) > 0 ? `Premium · Gratis 1–${Number(comic.freeChapters)}` : "Eksklusif Premium"}</span>` : ""}
                                     ${comic.verifiedAt ? `<span class="mk-verif-date">${escapeHTML(comic.verifiedAt.slice(0, 10))}</span>` : ""}
                                 </div>
 
@@ -1214,10 +1237,28 @@ export function frontManajemenDataKomik() {
         }
     }
 
+    function syncPremiumFieldVisibility() {
+        const premCheckbox = document.getElementById("comic-is-premium");
+        const freeRow = document.getElementById("comic-free-chapters-row");
+        const freeInput = document.getElementById("comic-free-chapters");
+        if (!premCheckbox || !freeRow || !freeInput) return;
+        const enabled = Boolean(premCheckbox.checked);
+        freeRow.hidden = !enabled;
+        freeInput.disabled = !enabled;
+    }
+
+    document.getElementById("comic-is-premium")?.addEventListener("change", syncPremiumFieldVisibility);
+
     function openAddForm() {
         editingComicId = null;
         selectedCover = "";
         comicForm.reset();
+
+        const premCheckbox = document.getElementById("comic-is-premium");
+        const freeInput = document.getElementById("comic-free-chapters");
+        if (premCheckbox) premCheckbox.checked = false;
+        if (freeInput) freeInput.value = "3";
+        syncPremiumFieldVisibility();
 
         document.getElementById("comic-form-title").textContent = "Tambah Komik";
         colorInput.value = "#8b5cf6";
@@ -1249,6 +1290,12 @@ export function frontManajemenDataKomik() {
             ? comic.genre.join(", ")
             : comic.genre || "";
         document.getElementById("comic-description").value = comic.description || "";
+
+        const premCheckbox = document.getElementById("comic-is-premium");
+        const freeInput = document.getElementById("comic-free-chapters");
+        if (premCheckbox) premCheckbox.checked = Boolean(comic.isPremium);
+        if (freeInput) freeInput.value = String(Math.max(0, Number(comic.freeChapters ?? 3) || 0));
+        syncPremiumFieldVisibility();
 
         const validColor = /^#[0-9a-fA-F]{6}$/.test(comic.color || "") ? comic.color : "#8b5cf6";
         colorInput.value = validColor;
@@ -1793,6 +1840,9 @@ export function frontManajemenDataKomik() {
         const genre = document.getElementById("comic-genre").value;
         const description = document.getElementById("comic-description").value.trim();
         const color = colorInput.value;
+        const isPremiumComic = Boolean(document.getElementById("comic-is-premium")?.checked);
+        const rawFreeCh = Number.parseInt(document.getElementById("comic-free-chapters")?.value || "0", 10);
+        const freeChapters = isPremiumComic && Number.isFinite(rawFreeCh) && rawFreeCh >= 0 ? rawFreeCh : 0;
 
         if (!title || !author || !category || !description) {
             showToast("Mohon lengkapi semua field yang wajib diisi.", "error");
@@ -1848,6 +1898,8 @@ export function frontManajemenDataKomik() {
             rating: comicData.rating,
             color: comicData.color,
             status: comicData.status,
+            is_premium: isPremiumComic,
+            free_chapters: freeChapters,
             isTrending: false,
             cover: comicData.cover,
             createdAt: comicData.createdAt,
@@ -2012,6 +2064,8 @@ export function frontManajemenDataKomik() {
                     color: apiComic.color || cached.color || "#8b5cf6",
                     chapter: Number(apiComic.total_chapters ?? 0),
                     rating: Number(apiComic.rating_rata_rata ?? apiComic.rating ?? 0),
+                    isPremium: Boolean(apiComic.is_premium),
+                    freeChapters: Math.max(0, Number(apiComic.free_chapters ?? 0) || 0),
                     verificationStatus: normalizeVerificationStatus(apiComic.verification_status),
                     verificationNote: apiComic.verification_note || "",
                     verifiedByName: apiComic.verified_by_name || "",

@@ -5,6 +5,7 @@ import { comicSection } from "./comicsCard.js";
 import { heroSlide, setupCarousel } from "./carousel.js";
 import { setupSearch } from "./search.js";
 import { updateThemeButton } from "./theme.js";
+import { getCachedViewerAccessState, getViewerAccessState, renderAdBanner, syncAdSlots } from "./premiumAccess.js";
 
 export function frontHome() {
     const app = document.getElementById("app");
@@ -13,6 +14,7 @@ export function frontHome() {
 
     function renderHome() {
         const allComics = getAllComics();
+        const accessState = getCachedViewerAccessState();
 
         const Heropopular = popularComics
             .map(id => allComics.find(comic => comic.id === id))
@@ -189,6 +191,10 @@ export function frontHome() {
                 "latest",
             )}
 
+            <div data-ad-slot-container="home" ${accessState.hasAdFreeAccess ? "hidden" : ""}>
+                ${renderAdBanner("home", accessState)}
+            </div>
+
             ${creatorComics.length > 0
                 ? comicSection(
                     "Komik Kreator",
@@ -250,11 +256,13 @@ export function frontHome() {
     }
 
     renderHome();
+    getViewerAccessState({ refresh: true }).then(syncAdSlots);
     syncComicsFromServer().then(changed => {
         if (changed) {
             renderHome();
             setupSidebar();
             updateThemeButton();
+            getViewerAccessState().then(syncAdSlots);
         }
     });
 }

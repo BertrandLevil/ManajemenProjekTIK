@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -484,6 +485,61 @@ func TestControllerStatusSuite(t *testing.T) {
 		approved, _ := komikCtrl.GetKomikById(newId)
 		if approved != nil {
 			a.AssertEqual("Approved", approved.VerificationStatus, "status menjadi Approved")
+		}
+	})
+
+	tracker.Run("komik premium membatasi akses halaman chapter berbayar bagi non-premium", func(a *AssertionTracker) {
+		conn, err := GetConnection()
+		if err != nil {
+			a.Assert(true, "skip integrasi db jika offline")
+			return
+		}
+		var creatorId, freeUserId, premUserId int
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE role='Kreator' LIMIT 1").Scan(&creatorId)
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE role='Pembaca' AND is_premium=0 LIMIT 1").Scan(&freeUserId)
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE is_premium=1 LIMIT 1").Scan(&premUserId)
+		if creatorId == 0 {
+			creatorId = 1
+		}
+
+		title := fmt.Sprintf("KomikUjiPrem_%d", time.Now().UnixNano())
+		newId, err := komikCtrl.CreateKomikWithOptions(creatorId, title, "Tester", "Sinopsis komik premium", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil, true, 1)
+		a.Assert(err == nil && newId > 0, "komik premium berhasil dibuat")
+		if newId <= 0 {
+			return
+		}
+		defer func() { _, _ = komikCtrl.DeleteKomik(newId) }()
+
+		_, _ = babCtrl.CreateBab(newId, 1, "2026-12-01")
+		_, _ = babCtrl.CreateBab(newId, 2, "2026-12-02")
+		var ch1Id, ch2Id int
+		_ = conn.QueryRow("SELECT id_bab FROM bab WHERE id_komik=? AND nomor_bab=1 LIMIT 1", newId).Scan(&ch1Id)
+		_ = conn.QueryRow("SELECT id_bab FROM bab WHERE id_komik=? AND nomor_bab=2 LIMIT 1", newId).Scan(&ch2Id)
+
+		if ch1Id > 0 {
+			reqFree := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/chapter-pages?chapter_id=%d", ch1Id), nil)
+			recFree := httptest.NewRecorder()
+			ChapterPagesHttpHandler(babCtrl)(recFree, reqFree)
+			a.AssertEqual(http.StatusOK, recFree.Code, "chapter 1 gratis dapat diakses publik")
+		}
+		if ch2Id > 0 {
+			reqAnon := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/chapter-pages?chapter_id=%d", ch2Id), nil)
+			recAnon := httptest.NewRecorder()
+			ChapterPagesHttpHandler(babCtrl)(recAnon, reqAnon)
+			a.AssertEqual(http.StatusForbidden, recAnon.Code, "chapter 2 premium menolak akses anonim")
+
+			if freeUserId > 0 {
+				reqReg := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/chapter-pages?chapter_id=%d&user_id=%d", ch2Id, freeUserId), nil)
+				recReg := httptest.NewRecorder()
+				ChapterPagesHttpHandler(babCtrl)(recReg, reqReg)
+				a.AssertEqual(http.StatusForbidden, recReg.Code, "chapter 2 premium menolak pembaca reguler")
+			}
+			if premUserId > 0 {
+				reqPrem := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/chapter-pages?chapter_id=%d&user_id=%d", ch2Id, premUserId), nil)
+				recPrem := httptest.NewRecorder()
+				ChapterPagesHttpHandler(babCtrl)(recPrem, reqPrem)
+				a.AssertEqual(http.StatusOK, recPrem.Code, "chapter 2 premium mengizinkan akun premium")
+			}
 		}
 	})
 
@@ -1214,5 +1270,55 @@ func TestAdminTransactionsRejectsInvalidStatusFilter(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	}
+}
+
+func TestValidateAdInput(t *testing.T) {
+	if _, err := validateAdInput(AdBannerInput{Title: "   "}); !errors.Is(err, ErrAdBadInput) {
+		t.Fatalf("expected empty title to return ErrAdBadInput, got %v", err)
+	}
+
+	clean, err := validateAdInput(AdBannerInput{
+		Title:       "  Promo Komik Spesial  ",
+		AccentTheme: "CYAN",
+		Slots:       []string{"home", "invalid", "reader", "home"},
+		TargetURL:   "javascript:alert(1)",
+	})
+	if err != nil {
+		t.Fatalf("unexpected validation error: %v", err)
+	}
+	if clean.Title != "Promo Komik Spesial" {
+		t.Fatalf("expected trimmed title, got %q", clean.Title)
+	}
+	if clean.AccentTheme != "cyan" {
+		t.Fatalf("expected normalized accent_theme 'cyan', got %q", clean.AccentTheme)
+	}
+	if clean.TargetURL != "premium.html" {
+		t.Fatalf("expected unsafe javascript: target_url sanitized to 'premium.html', got %q", clean.TargetURL)
+	}
+	if len(clean.Slots) != 2 || clean.Slots[0] != "home" || clean.Slots[1] != "reader" {
+		t.Fatalf("expected deduplicated valid slots [home reader], got %#v", clean.Slots)
+	}
+}
+
+func TestAdminAdsHttpHandlerRequiresAdminID(t *testing.T) {
+	ctrl := NewAdBannerController()
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/ads", nil)
+	rec := httptest.NewRecorder()
+	AdminAdsHttpHandler(ctrl)(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden without admin_id, got %d", rec.Code)
+	}
+}
+
+func TestPublicAdsTrackRejectsInvalidInput(t *testing.T) {
+	ctrl := NewAdBannerController()
+	req := httptest.NewRequest(http.MethodPost, "/api/ads", bytes.NewBufferString(`{"id":0,"event":"click"}`))
+	rec := httptest.NewRecorder()
+	PublicAdsHttpHandler(ctrl)(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 BadRequest for invalid ad id, got %d", rec.Code)
 	}
 }

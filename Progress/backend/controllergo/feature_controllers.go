@@ -34,22 +34,26 @@ func resolveStorageDirForCovers() string {
 }
 
 func persistCoverDataURLIfNeeded(cover string) string {
-	cover = strings.TrimSpace(cover)
-	if cover == "" {
+	return persistDataURLImage(cover, "covers", "cover", 255)
+}
+
+func persistDataURLImage(raw, subdir, prefix string, maxPlainLen int) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
 		return ""
 	}
-	if !strings.HasPrefix(cover, "data:image/") {
-		if len(cover) > 255 {
-			return cover[:255]
+	if !strings.HasPrefix(raw, "data:image/") {
+		if maxPlainLen > 0 && len(raw) > maxPlainLen {
+			return raw[:maxPlainLen]
 		}
-		return cover
+		return raw
 	}
 
-	commaIdx := strings.Index(cover, ",")
+	commaIdx := strings.Index(raw, ",")
 	if commaIdx <= 0 {
 		return ""
 	}
-	meta := strings.ToLower(cover[:commaIdx])
+	meta := strings.ToLower(raw[:commaIdx])
 	if !strings.Contains(meta, ";base64") {
 		return ""
 	}
@@ -68,21 +72,21 @@ func persistCoverDataURLIfNeeded(cover string) string {
 		return ""
 	}
 
-	rawBytes, err := base64.StdEncoding.DecodeString(cover[commaIdx+1:])
+	rawBytes, err := base64.StdEncoding.DecodeString(raw[commaIdx+1:])
 	if err != nil || len(rawBytes) == 0 || len(rawBytes) > 10<<20 {
 		return ""
 	}
 
-	coversDir := filepath.Join(resolveStorageDirForCovers(), "covers")
-	if err := os.MkdirAll(coversDir, 0755); err != nil {
+	targetDir := filepath.Join(resolveStorageDirForCovers(), subdir)
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
 		return ""
 	}
-	fileName := fmt.Sprintf("cover_%d%s", time.Now().UnixNano(), ext)
-	targetPath := filepath.Join(coversDir, fileName)
+	fileName := fmt.Sprintf("%s_%d%s", prefix, time.Now().UnixNano(), ext)
+	targetPath := filepath.Join(targetDir, fileName)
 	if err := os.WriteFile(targetPath, rawBytes, 0644); err != nil {
 		return ""
 	}
-	return "/storage/covers/" + fileName
+	return "/storage/" + subdir + "/" + fileName
 }
 
 func normalizeJSONField(value string) interface{} {
@@ -657,6 +661,76 @@ func (c *BabController) GetBabDetail(idBab int) (*BabDTO, error) {
 	return &b, nil
 }
 
+type ChapterAccessResult struct {
+	Allowed        bool
+	PremiumLocked  bool
+	ComicId        int
+	ChapterNumber  int
+	FreeChapters   int
+}
+
+func (c *BabController) CheckChapterAccess(idBab, userId int) (ChapterAccessResult, error) {
+	result := ChapterAccessResult{Allowed: true}
+	if idBab <= 0 {
+		return result, nil
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		return result, err
+	}
+
+	var (
+		comicId      int
+		creatorId    int
+		isKomikPrem  int
+		freeChapters int
+		nomorBab     int
+	)
+	err = conn.QueryRow(
+		`SELECT k.id, k.creatorID, COALESCE(k.is_premium, 0), COALESCE(k.free_chapters, 0), b.nomor_bab
+		 FROM bab b
+		 JOIN komik k ON b.id_komik = k.id
+		 WHERE b.id_bab = ?`,
+		idBab,
+	).Scan(&comicId, &creatorId, &isKomikPrem, &freeChapters, &nomorBab)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return result, nil
+		}
+		return result, err
+	}
+
+	if freeChapters < 0 {
+		freeChapters = 0
+	}
+	result.ComicId = comicId
+	result.ChapterNumber = nomorBab
+	result.FreeChapters = freeChapters
+
+	if isKomikPrem != 1 || nomorBab <= freeChapters {
+		return result, nil
+	}
+
+	if userId > 0 {
+		var role string
+		var userPrem int
+		errUser := conn.QueryRow(
+			`SELECT role, COALESCE(is_premium, 0) FROM pengguna WHERE id_pengguna = ?`,
+			userId,
+		).Scan(&role, &userPrem)
+		if errUser == nil {
+			if role == "Admin" || userId == creatorId || userPrem == 1 {
+				return result, nil
+			}
+		}
+	}
+
+	result.Allowed = false
+	result.PremiumLocked = true
+	return result, nil
+}
+
 func (c *BabController) GetHalamanByBab(idBab int) ([]HalamanBabDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
@@ -828,6 +902,8 @@ const komikSelectCols = `SELECT k.id, k.creatorID, COALESCE(u.username, '') AS n
                  COALESCE(k.cover, '') AS cover,
                  COALESCE(k.isTrending, 0) AS is_trending,
                  COALESCE(k.isPopular, 0) AS is_popular,
+                 COALESCE(k.is_premium, 0) AS is_premium,
+                 COALESCE(k.free_chapters, 0) AS free_chapters,
                  k.rating,
                  (SELECT COUNT(*) FROM bab b WHERE b.id_komik = k.id) AS total_bab,
                  COALESCE(k.verification_status, 'Approved') AS verification_status,
@@ -843,17 +919,19 @@ func scanKomikDTO(scanner interface {
 	Scan(dest ...interface{}) error
 }) (KomikDTO, error) {
 	var (
-		k          KomikDTO
-		genreJSON  string
-		isTrending int
-		isPopular  int
-		verifiedBy sql.NullInt64
+		k            KomikDTO
+		genreJSON    string
+		isTrending   int
+		isPopular    int
+		isPremium    int
+		freeChapters int
+		verifiedBy   sql.NullInt64
 	)
 	err := scanner.Scan(
 		&k.IdKomik, &k.IdKreator, &k.NamaKreator,
 		&k.NamaKomik, &k.Author, &k.Deskripsi, &k.NamaStudio,
 		&k.Category, &genreJSON, &k.Color, &k.Status, &k.Cover,
-		&isTrending, &isPopular, &k.RatingRataRata, &k.TotalChapters,
+		&isTrending, &isPopular, &isPremium, &freeChapters, &k.RatingRataRata, &k.TotalChapters,
 		&k.VerificationStatus, &k.VerificationNote, &verifiedBy, &k.VerifiedByName, &k.VerifiedAt,
 	)
 	if err != nil {
@@ -862,6 +940,11 @@ func scanKomikDTO(scanner interface {
 	k.Genre = parseStringArrayJSON(genreJSON)
 	k.IsTrending = isTrending == 1
 	k.IsPopular = isPopular == 1
+	k.IsPremium = isPremium == 1
+	if freeChapters < 0 {
+		freeChapters = 0
+	}
+	k.FreeChapters = freeChapters
 	if verifiedBy.Valid {
 		v := int(verifiedBy.Int64)
 		k.VerifiedBy = &v
@@ -987,10 +1070,23 @@ func (c *KomikController) GetKomikById(id int) (*KomikDTO, error) {
 }
 
 func (c *KomikController) CreateKomik(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (int, error) {
+	return c.CreateKomikWithOptions(idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, false, 0)
+}
+
+func (c *KomikController) CreateKomikWithOptions(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, isPremium bool, freeChapters int) (int, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		LogStatus("KomikController", "CreateKomik", "FAILED", "Judul komik tidak boleh kosong")
 		return 0, errors.New("Judul komik tidak boleh kosong.")
+	}
+	if freeChapters < 0 {
+		freeChapters = 0
+	}
+	isPremInt := 0
+	if isPremium {
+		isPremInt = 1
+	} else {
+		freeChapters = 0
 	}
 
 	conn, err := GetConnection()
@@ -1002,9 +1098,9 @@ func (c *KomikController) CreateKomik(idKreator int, title, author, desc, studio
 	cover = persistCoverDataURLIfNeeded(cover)
 
 	res, err := conn.Exec(`INSERT INTO komik
-		(creatorID, title, author, description, studio, category, genre, color, status, cover, rating, verification_status)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00, 'Pending')`,
-		idKreator, title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover)
+		(creatorID, title, author, description, studio, category, genre, color, status, cover, is_premium, free_chapters, rating, verification_status)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00, 'Pending')`,
+		idKreator, title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, isPremInt, freeChapters)
 	if err != nil {
 		LogStatus("KomikController", "CreateKomik", "ERROR", "Gagal insert komik '%s': %v", title, err)
 		return 0, err
@@ -1080,10 +1176,23 @@ func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, author, des
 }
 
 func (c *KomikController) UpdateKomikWithResubmit(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, resubmit bool) (bool, error) {
+	return c.UpdateKomikWithOptions(idKomik, idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, resubmit, false, 0, false)
+}
+
+func (c *KomikController) UpdateKomikWithOptions(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, resubmit bool, isPremium bool, freeChapters int, updatePremium bool) (bool, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		LogStatus("KomikController", "UpdateKomik", "FAILED", "Judul komik tidak boleh kosong")
 		return false, errors.New("Judul komik tidak boleh kosong.")
+	}
+	if freeChapters < 0 {
+		freeChapters = 0
+	}
+	isPremInt := 0
+	if isPremium {
+		isPremInt = 1
+	} else {
+		freeChapters = 0
 	}
 
 	conn, err := GetConnection()
@@ -1100,7 +1209,16 @@ func (c *KomikController) UpdateKomikWithResubmit(idKomik, idKreator int, title,
 	shouldResetPending := resubmit || strings.EqualFold(currentVerification, "Rejected")
 
 	var res sql.Result
-	if shouldResetPending {
+	if shouldResetPending && updatePremium {
+		res, err = conn.Exec(
+			`UPDATE komik
+			 SET title = ?, author = ?, description = ?, studio = ?, category = ?,
+				 genre = ?, color = ?, status = ?, cover = ?, is_premium = ?, free_chapters = ?,
+				 verification_status = 'Pending', verification_note = NULL, verified_by = NULL, verified_at = NULL
+			 WHERE id = ? AND creatorID = ?`,
+			title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, isPremInt, freeChapters, idKomik, idKreator,
+		)
+	} else if shouldResetPending {
 		res, err = conn.Exec(
 			`UPDATE komik
 			 SET title = ?, author = ?, description = ?, studio = ?, category = ?,
@@ -1108,6 +1226,14 @@ func (c *KomikController) UpdateKomikWithResubmit(idKomik, idKreator int, title,
 				 verification_status = 'Pending', verification_note = NULL, verified_by = NULL, verified_at = NULL
 			 WHERE id = ? AND creatorID = ?`,
 			title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, idKomik, idKreator,
+		)
+	} else if updatePremium {
+		res, err = conn.Exec(
+			`UPDATE komik
+			 SET title = ?, author = ?, description = ?, studio = ?, category = ?,
+				 genre = ?, color = ?, status = ?, cover = ?, is_premium = ?, free_chapters = ?
+			 WHERE id = ? AND creatorID = ?`,
+			title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, isPremInt, freeChapters, idKomik, idKreator,
 		)
 	} else {
 		res, err = conn.Exec(

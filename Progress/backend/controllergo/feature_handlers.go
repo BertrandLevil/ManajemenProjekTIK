@@ -264,17 +264,19 @@ func ComicsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 				Studio      string `json:"studio"`
 				Category    string `json:"category"`
 				Genre       string `json:"genre"`
-				Color       string `json:"color"`
-				Status      string `json:"status"`
-				Cover       string `json:"cover"`
-				CategoryIds []int  `json:"category_ids"`
+				Color        string `json:"color"`
+				Status       string `json:"status"`
+				Cover        string `json:"cover"`
+				IsPremium    bool   `json:"is_premium"`
+				FreeChapters int    `json:"free_chapters"`
+				CategoryIds  []int  `json:"category_ids"`
 			}
 			_ = json.Unmarshal(body, &req)
 			creatorId := req.CreatorId
 			if creatorId <= 0 {
 				creatorId = req.IdKreator
 			}
-			newId, err := ctrl.CreateKomik(creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds)
+			newId, err := ctrl.CreateKomikWithOptions(creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.IsPremium, req.FreeChapters)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -325,11 +327,13 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 				Studio      string `json:"studio"`
 				Category    string `json:"category"`
 				Genre       string `json:"genre"`
-				Color       string `json:"color"`
-				Status      string `json:"status"`
-				Cover       string `json:"cover"`
-				CategoryIds []int  `json:"category_ids"`
-				Resubmit    bool   `json:"resubmit"`
+				Color        string `json:"color"`
+				Status       string `json:"status"`
+				Cover        string `json:"cover"`
+				IsPremium    *bool  `json:"is_premium"`
+				FreeChapters *int   `json:"free_chapters"`
+				CategoryIds  []int  `json:"category_ids"`
+				Resubmit     bool   `json:"resubmit"`
 			}
 			_ = json.Unmarshal(body, &req)
 			if req.Id <= 0 {
@@ -339,7 +343,16 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if creatorId <= 0 {
 				creatorId = req.IdKreator
 			}
-			ok, err := ctrl.UpdateKomikWithResubmit(req.Id, creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.Resubmit)
+			updatePremium := req.IsPremium != nil || req.FreeChapters != nil
+			isPrem := false
+			if req.IsPremium != nil {
+				isPrem = *req.IsPremium
+			}
+			freeCh := 0
+			if req.FreeChapters != nil {
+				freeCh = *req.FreeChapters
+			}
+			ok, err := ctrl.UpdateKomikWithOptions(req.Id, creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.Resubmit, isPrem, freeCh, updatePremium)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return

@@ -1,4 +1,5 @@
 import { header } from "./header.js";
+import { cacheUserPremiumState } from "./premiumAccess.js";
 
 const API_BASE =
     window.location.protocol === "file:"
@@ -454,6 +455,7 @@ export function frontProfile() {
             const userEmail = data.data.email || email;
             const userRole = data.data.role || role;
             const isPremium = Boolean(data.data.is_premium);
+            cacheUserPremiumState(userId, isPremium);
 
             usernameInput.value = username;
             usernameInput.disabled = false;

@@ -65,6 +65,8 @@ export function mapApiComicToLocal(item, fallback = {}) {
         status: item.status || fallback.status || "On-going",
         isTrending: typeof item.is_trending === "boolean" ? item.is_trending : Boolean(fallback.isTrending),
         isPopular: typeof item.is_popular === "boolean" ? item.is_popular : Boolean(fallback.isPopular),
+        isPremium: typeof item.is_premium === "boolean" ? item.is_premium : Boolean(fallback.isPremium),
+        freeChapters: Math.max(0, Number(item.free_chapters ?? fallback.freeChapters ?? 0) || 0),
         cover,
         verificationStatus: verifStatus,
         verificationNote: item.verification_note || "",

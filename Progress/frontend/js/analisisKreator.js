@@ -653,7 +653,7 @@ async function loadCreatorDashboardData(creatorId, startDate, endDate, selectedC
         sortedCandidates.map(async ch => {
             let pageCount = ch.localPagesCount ?? 0;
             if (ch.source === "backend" && ch.chapterId > 0) {
-                const pagesRes = await fetchJsonSafe(`${apiBase}/api/chapter-pages?chapter_id=${ch.chapterId}`);
+                const pagesRes = await fetchJsonSafe(`${apiBase}/api/chapter-pages?chapter_id=${ch.chapterId}&user_id=${encodeURIComponent(creatorId)}`);
                 if (pagesRes && pagesRes.success && Array.isArray(pagesRes.data)) {
                     pageCount = pagesRes.data.length;
                 }

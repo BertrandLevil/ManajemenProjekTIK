@@ -47,6 +47,7 @@ func main() {
 	bookmarkCtrl := NewBookmarkHistoriController()
 	pembayaranCtrl := NewProsesPembayaranController()
 	royaltyCtrl := NewRoyaltyConfigController()
+	adBannerCtrl := NewAdBannerController()
 	profilCtrl := NewProfilController()
 	viewsCtrl := NewComicViewsController()
 	pengajuanCtrl := NewPengajuanKreatorController()
@@ -111,6 +112,8 @@ func main() {
 	mux.HandleFunc("/api/admin/transactions", AdminTransactionsHttpHandler(pembayaranCtrl))
 	mux.HandleFunc("/api/royalty/config", RoyaltyConfigHttpHandler(royaltyCtrl))
 	mux.HandleFunc("/api/admin/royalty-config", AdminRoyaltyConfigHttpHandler(royaltyCtrl))
+	mux.HandleFunc("/api/ads", PublicAdsHttpHandler(adBannerCtrl))
+	mux.HandleFunc("/api/admin/ads", AdminAdsHttpHandler(adBannerCtrl))
 
 	mux.HandleFunc("/", StaticFileHandler(frontendDir))
 

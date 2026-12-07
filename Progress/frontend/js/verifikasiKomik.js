@@ -607,7 +607,7 @@ export function frontVerifikasiKomik() {
             return;
         }
         try {
-            const res = await fetch(`${apiBase}/api/chapter-pages?chapter_id=${encodeURIComponent(chapterId)}`);
+            const res = await fetch(`${apiBase}/api/chapter-pages?chapter_id=${encodeURIComponent(chapterId)}&user_id=${encodeURIComponent(adminId)}`);
             const json = await res.json();
             state.pages = res.ok && json.success && Array.isArray(json.data) ? json.data : [];
         } catch {

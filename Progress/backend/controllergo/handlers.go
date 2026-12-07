@@ -345,6 +345,26 @@ func ChapterPagesHttpHandler(controller *BabController) http.HandlerFunc {
 			return
 		}
 
+		var userId int
+		if uidStr := r.URL.Query().Get("user_id"); uidStr != "" {
+			_, _ = fmt.Sscanf(uidStr, "%d", &userId)
+		} else if uidHdr := r.Header.Get("X-User-Id"); uidHdr != "" {
+			_, _ = fmt.Sscanf(uidHdr, "%d", &userId)
+		}
+
+		access, accessErr := controller.CheckChapterAccess(idBab, userId)
+		if accessErr == nil && !access.Allowed && access.PremiumLocked {
+			sendJSON(w, http.StatusForbidden, map[string]interface{}{
+				"success":          false,
+				"premium_required": true,
+				"comic_id":         access.ComicId,
+				"chapter_number":   access.ChapterNumber,
+				"free_chapters":    access.FreeChapters,
+				"message":          "Chapter ini khusus anggota Premium. Upgrade ke Premium untuk melanjutkan membaca.",
+			})
+			return
+		}
+
 		pages, err := controller.GetHalamanByBab(idBab)
 		if err != nil {
 			fmt.Printf("[ChapterPagesHandler] Error: %v\n", err)
