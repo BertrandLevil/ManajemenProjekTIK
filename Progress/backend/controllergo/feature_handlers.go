@@ -256,14 +256,14 @@ func ComicsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			body, _ := io.ReadAll(r.Body)
 			defer r.Body.Close()
 			var req struct {
-				CreatorId   int    `json:"creator_id"`
-				IdKreator   int    `json:"id_kreator"`
-				Title       string `json:"title"`
-				Author      string `json:"author"`
-				Description string `json:"description"`
-				Studio      string `json:"studio"`
-				Category    string `json:"category"`
-				Genre       string `json:"genre"`
+				CreatorId    int    `json:"creator_id"`
+				IdKreator    int    `json:"id_kreator"`
+				Title        string `json:"title"`
+				Author       string `json:"author"`
+				Description  string `json:"description"`
+				Studio       string `json:"studio"`
+				Category     string `json:"category"`
+				Genre        string `json:"genre"`
 				Color        string `json:"color"`
 				Status       string `json:"status"`
 				Cover        string `json:"cover"`
@@ -276,7 +276,7 @@ func ComicsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if creatorId <= 0 {
 				creatorId = req.IdKreator
 			}
-			newId, err := ctrl.CreateKomikWithOptions(creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.IsPremium, req.FreeChapters)
+			newId, err := ctrl.Post(creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.IsPremium, req.FreeChapters)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -318,15 +318,15 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			body, _ := io.ReadAll(r.Body)
 			defer r.Body.Close()
 			var req struct {
-				Id          int    `json:"id"`
-				CreatorId   int    `json:"creator_id"`
-				IdKreator   int    `json:"id_kreator"`
-				Title       string `json:"title"`
-				Author      string `json:"author"`
-				Description string `json:"description"`
-				Studio      string `json:"studio"`
-				Category    string `json:"category"`
-				Genre       string `json:"genre"`
+				Id           int    `json:"id"`
+				CreatorId    int    `json:"creator_id"`
+				IdKreator    int    `json:"id_kreator"`
+				Title        string `json:"title"`
+				Author       string `json:"author"`
+				Description  string `json:"description"`
+				Studio       string `json:"studio"`
+				Category     string `json:"category"`
+				Genre        string `json:"genre"`
 				Color        string `json:"color"`
 				Status       string `json:"status"`
 				Cover        string `json:"cover"`
@@ -352,14 +352,14 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if req.FreeChapters != nil {
 				freeCh = *req.FreeChapters
 			}
-			ok, err := ctrl.UpdateKomikWithOptions(req.Id, creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.Resubmit, isPrem, freeCh, updatePremium)
+			ok, err := ctrl.Update_Komik(req.Id, creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.Resubmit, isPrem, freeCh, updatePremium)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
 			}
 			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Komik berhasil diperbarui."})
 		} else if r.Method == http.MethodDelete {
-			ok, err := ctrl.DeleteKomik(id)
+			ok, err := ctrl.Hapus_Komik(id)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -417,7 +417,7 @@ func ComicsVerifyHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			note = req.Reason
 		}
 
-		ok, err := ctrl.VerifyKomikWithDecision(req.ComicId, req.AdminId, decision, note)
+		ok, err := ctrl.Verify(req.ComicId, req.AdminId, decision, note)
 		if err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, ErrVerifyUnauthorized) {
@@ -1233,7 +1233,7 @@ func PengajuanKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerF
 					sendJSONError(w, http.StatusBadRequest, "Parameter user_id tidak valid.")
 					return
 				}
-				item, err := ctrl.GetPengajuanByUser(userID)
+				item, err := ctrl.GetFormulirByUser(userID)
 				if err != nil {
 					sendJSONError(w, http.StatusInternalServerError, err.Error())
 					return
@@ -1246,7 +1246,7 @@ func PengajuanKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerF
 			}
 
 			statusFilter := r.URL.Query().Get("status")
-			list, err := ctrl.GetAllPengajuan(statusFilter)
+			list, err := ctrl.GetAllFormulir(statusFilter)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -1281,7 +1281,7 @@ func PengajuanKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerF
 				pengalaman = req.Pengalaman
 			}
 
-			created, err := ctrl.SubmitPengajuan(req.UserID, alasan, pengalaman)
+			created, err := ctrl.Formulir(req.UserID, alasan, pengalaman)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -1313,7 +1313,7 @@ func PengajuanKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerF
 				id, _ = strconv.Atoi(r.URL.Query().Get("id"))
 			}
 
-			ok, err := ctrl.ProcessPengajuan(id, req.Status)
+			ok, err := ctrl.Verify(id, req.Status)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -1341,7 +1341,7 @@ func UpgradeKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerFun
 			return
 		}
 
-		list, err := ctrl.GetAllUpgradeKreator()
+		list, err := ctrl.GetRiwayatUpgradeKreator()
 		if err != nil {
 			sendJSONError(w, http.StatusInternalServerError, err.Error())
 			return

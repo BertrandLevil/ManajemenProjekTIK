@@ -662,11 +662,11 @@ func (c *BabController) GetBabDetail(idBab int) (*BabDTO, error) {
 }
 
 type ChapterAccessResult struct {
-	Allowed        bool
-	PremiumLocked  bool
-	ComicId        int
-	ChapterNumber  int
-	FreeChapters   int
+	Allowed       bool
+	PremiumLocked bool
+	ComicId       int
+	ChapterNumber int
+	FreeChapters  int
 }
 
 func (c *BabController) CheckChapterAccess(idBab, userId int) (ChapterAccessResult, error) {
@@ -1385,6 +1385,28 @@ func (c *KomikController) VerifyKomikWithDecision(comicId, adminId int, decision
 
 	LogStatus("KomikController", "VerifyKomik", "SUCCESS", "Admin ID %d menetapkan status verifikasi komik ID %d -> %s", adminId, comicId, normalizedStatus)
 	return true, nil
+}
+
+// Nama operasi berikut mengikuti Class Diagram SRS ComicID (Author dan Admin).
+// Method lama tetap dipertahankan sebagai kompatibilitas internal.
+func (c *KomikController) Post(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, isPremium bool, freeChapters int) (int, error) {
+	return c.CreateKomikWithOptions(idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, isPremium, freeChapters)
+}
+
+func (c *KomikController) Update_Komik(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, resubmit bool, isPremium bool, freeChapters int, updatePremium bool) (bool, error) {
+	return c.UpdateKomikWithOptions(idKomik, idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, resubmit, isPremium, freeChapters, updatePremium)
+}
+
+func (c *KomikController) Hapus_Komik(idKomik int) (bool, error) {
+	return c.DeleteKomik(idKomik)
+}
+
+func (c *KomikController) Verify(comicId, adminId int, decision, note string) (bool, error) {
+	return c.VerifyKomikWithDecision(comicId, adminId, decision, note)
+}
+
+func (c *KomikController) Statistik_Pribadi(creatorId int) (map[string]interface{}, error) {
+	return c.GetAuthorStats(creatorId)
 }
 
 func (c *KomikController) GetKomikStats(comicId int) (map[string]interface{}, error) {
@@ -2906,6 +2928,32 @@ func (c *PengajuanKreatorController) ProcessPengajuan(idPengajuan int, nextStatu
 
 	LogStatus("PengajuanKreatorController", "ProcessPengajuan", "SUCCESS", "Pengajuan kreator ID %d berhasil diproses menjadi %s (user ID %d)", idPengajuan, nextNorm, idPengguna)
 	return true, nil
+}
+
+// Formulir() adalah operasi pengajuan pada alur Pembaca di SRS.
+func (c *PengajuanKreatorController) Formulir(idPengguna int, alasan, pengalaman string) (*PengajuanKreatorDTO, error) {
+	return c.SubmitPengajuan(idPengguna, alasan, pengalaman)
+}
+
+// Verify() merepresentasikan verifikasi pengajuan kreator oleh Admin.
+func (c *PengajuanKreatorController) Verify(idPengajuan int, nextStatus string) (bool, error) {
+	return c.ProcessPengajuan(idPengajuan, nextStatus)
+}
+
+func (c *PengajuanKreatorController) GetFormulirByID(idPengajuan int) (*PengajuanKreatorDTO, error) {
+	return c.GetPengajuanByID(idPengajuan)
+}
+
+func (c *PengajuanKreatorController) GetFormulirByUser(idPengguna int) (*PengajuanKreatorDTO, error) {
+	return c.GetPengajuanByUser(idPengguna)
+}
+
+func (c *PengajuanKreatorController) GetAllFormulir(statusFilter string) ([]PengajuanKreatorDTO, error) {
+	return c.GetAllPengajuan(statusFilter)
+}
+
+func (c *PengajuanKreatorController) GetRiwayatUpgradeKreator() ([]UpgradeKreatorDTO, error) {
+	return c.GetAllUpgradeKreator()
 }
 
 func (c *PengajuanKreatorController) GetAllUpgradeKreator() ([]UpgradeKreatorDTO, error) {
