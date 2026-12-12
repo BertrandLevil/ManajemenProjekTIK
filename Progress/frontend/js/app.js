@@ -1,3 +1,4 @@
+import { installActionStatus } from "./actionStatus.js";
 import { frontHome } from "./home.js";
 import { frontRegister } from "./register.js";
 import { frontLogin } from "./login.js";
@@ -33,6 +34,7 @@ function ensureFavicon() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    installActionStatus();
     ensureFavicon();
     const currentPage = document.body.dataset.page;
 
