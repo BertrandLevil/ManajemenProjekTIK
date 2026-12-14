@@ -263,6 +263,14 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusBadRequest || rec.Code == http.StatusInternalServerError, "update profil")
 	})
 
+	tracker.Run("profil akun menolak percobaan perubahan email", func(a *AssertionTracker) {
+		body := `{"id":1,"username":"new_admin_name","email":"email-baru@test.com"}`
+		req := httptest.NewRequest(http.MethodPut, "/api/user/profile", bytes.NewBufferString(body))
+		rec := httptest.NewRecorder()
+		UserProfileHttpHandler(userCtrl)(rec, req)
+		a.AssertEqual(http.StatusBadRequest, rec.Code, "email permanen")
+	})
+
 	tracker.Run("pembaruan profil menolak payload json yang tidak valid", func(a *AssertionTracker) {
 		req := httptest.NewRequest(http.MethodPut, "/api/user/profile", bytes.NewBufferString(`{invalid}`))
 		rec := httptest.NewRecorder()
@@ -291,6 +299,14 @@ func TestControllerStatusSuite(t *testing.T) {
 		rec := httptest.NewRecorder()
 		AdminUsersHttpHandler(userCtrl)(rec, req)
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusBadRequest || rec.Code == http.StatusInternalServerError, "admin perbarui akun")
+	})
+
+	tracker.Run("admin tidak dapat mengubah email pengguna", func(a *AssertionTracker) {
+		body := `{"id":2,"email":"email-baru-admin@test.com","role":"Kreator"}`
+		req := httptest.NewRequest(http.MethodPut, "/api/admin/users", bytes.NewBufferString(body))
+		rec := httptest.NewRecorder()
+		AdminUsersHttpHandler(userCtrl)(rec, req)
+		a.AssertEqual(http.StatusBadRequest, rec.Code, "email pengguna permanen")
 	})
 
 	tracker.Run("admin dapat menghapus akun pengguna berdasarkan id", func(a *AssertionTracker) {

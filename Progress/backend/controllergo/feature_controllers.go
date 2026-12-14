@@ -2290,16 +2290,30 @@ func (c *UserController) UpdateProfile(id int, newUsername, newEmail, newPasswor
 		return false, errors.New("ID pengguna tidak ditemukan untuk update profil")
 	}
 
+	tx, err := conn.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var currentEmail string
+	if err := tx.QueryRow("SELECT email FROM pengguna WHERE id_pengguna = ? FOR UPDATE", id).Scan(&currentEmail); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, errors.New("Pengguna tidak ditemukan.")
+		}
+		return false, err
+	}
+	requestedEmail := strings.TrimSpace(newEmail)
+	if requestedEmail != "" && !strings.EqualFold(requestedEmail, strings.TrimSpace(currentEmail)) {
+		return false, errors.New("Email tidak dapat diubah karena merupakan identitas akun permanen.")
+	}
 	updates := make([]string, 0)
 	params := make([]interface{}, 0)
 
-	if strings.TrimSpace(newUsername) != "" {
+	trimmedUsername := strings.TrimSpace(newUsername)
+	if trimmedUsername != "" {
 		updates = append(updates, "username = ?")
-		params = append(params, strings.TrimSpace(newUsername))
-	}
-	if strings.TrimSpace(newEmail) != "" {
-		updates = append(updates, "email = ?")
-		params = append(params, strings.TrimSpace(newEmail))
+		params = append(params, trimmedUsername)
 	}
 	if strings.TrimSpace(newPassword) != "" {
 		updates = append(updates, "password = ?")
@@ -2314,32 +2328,25 @@ func (c *UserController) UpdateProfile(id int, newUsername, newEmail, newPasswor
 	query := "UPDATE pengguna SET " + strings.Join(updates, ", ") + " WHERE id_pengguna = ?"
 	params = append(params, id)
 
-	res, err := conn.Exec(query, params...)
+	res, err := tx.Exec(query, params...)
 	if err != nil {
 		LogStatus("UserController", "UpdateProfile", "ERROR", "Gagal update profil User ID %d: %v", id, err)
 		return false, err
 	}
 	ra, _ := res.RowsAffected()
 	if ra > 0 {
+		if err := tx.Commit(); err != nil {
+			return false, err
+		}
 		LogStatus("UserController", "UpdateProfile", "SUCCESS", "Profil User ID %d berhasil diperbarui", id)
 		return true, nil
 	}
 
-	// MySQL dapat melaporkan 0 affected rows ketika nilai yang dikirim sama
-	// dengan nilai yang sudah tersimpan. Pastikan user-nya tetap ada agar
-	// penyimpanan profil tanpa perubahan dianggap berhasil.
-	var existingUser int
-	if err := conn.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", id).Scan(&existingUser); err != nil {
-		LogStatus("UserController", "UpdateProfile", "ERROR", "Gagal memverifikasi User ID %d setelah update: %v", id, err)
+	if err := tx.Commit(); err != nil {
 		return false, err
 	}
-	if existingUser > 0 {
-		LogStatus("UserController", "UpdateProfile", "SUCCESS", "Profil User ID %d sudah sesuai dengan data tersimpan", id)
-		return true, nil
-	}
-
-	LogStatus("UserController", "UpdateProfile", "NOT_FOUND", "User ID %d tidak ditemukan untuk update profil", id)
-	return false, nil
+	LogStatus("UserController", "UpdateProfile", "SUCCESS", "Profil User ID %d sudah sesuai dengan data tersimpan", id)
+	return true, nil
 }
 
 func (c *UserController) GetAllUsers() ([]UserDTO, error) {
@@ -2405,17 +2412,34 @@ func (c *UserController) UpdateUserByAdmin(id int, username, email, role string,
 	if id <= 0 && strings.TrimSpace(email) != "" {
 		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE LOWER(email) = LOWER(?)", strings.TrimSpace(email)).Scan(&id)
 	}
+	if id <= 0 {
+		return false, errors.New("ID pengguna tidak ditemukan untuk update")
+	}
 
+	tx, err := conn.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var currentEmail string
+	if err := tx.QueryRow("SELECT email FROM pengguna WHERE id_pengguna = ? FOR UPDATE", id).Scan(&currentEmail); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, errors.New("Pengguna tidak ditemukan.")
+		}
+		return false, err
+	}
+	requestedEmail := strings.TrimSpace(email)
+	if requestedEmail != "" && !strings.EqualFold(requestedEmail, strings.TrimSpace(currentEmail)) {
+		return false, errors.New("Email tidak dapat diubah karena merupakan identitas akun permanen.")
+	}
 	updates := make([]string, 0)
 	params := make([]interface{}, 0)
 
-	if strings.TrimSpace(username) != "" {
+	trimmedUsername := strings.TrimSpace(username)
+	if trimmedUsername != "" {
 		updates = append(updates, "username = ?")
-		params = append(params, strings.TrimSpace(username))
-	}
-	if strings.TrimSpace(email) != "" {
-		updates = append(updates, "email = ?")
-		params = append(params, strings.TrimSpace(email))
+		params = append(params, trimmedUsername)
 	}
 	if strings.TrimSpace(role) != "" {
 		updates = append(updates, "role = ?")
@@ -2442,18 +2466,23 @@ func (c *UserController) UpdateUserByAdmin(id int, username, email, role string,
 	query := "UPDATE pengguna SET " + strings.Join(updates, ", ") + " WHERE id_pengguna = ?"
 	params = append(params, id)
 
-	res, err := conn.Exec(query, params...)
+	res, err := tx.Exec(query, params...)
 	if err != nil {
 		LogStatus("UserController", "UpdateUserByAdmin", "ERROR", "Admin gagal update User ID %d: %v", id, err)
 		return false, err
 	}
 	ra, _ := res.RowsAffected()
 	if ra > 0 {
+		if err := tx.Commit(); err != nil {
+			return false, err
+		}
 		LogStatus("UserController", "UpdateUserByAdmin", "SUCCESS", "Admin berhasil update User ID %d", id)
 		return true, nil
 	}
-	LogStatus("UserController", "UpdateUserByAdmin", "NOT_FOUND", "User ID %d tidak ditemukan untuk diupdate", id)
-	return false, nil
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (c *UserController) DeleteUserByAdmin(id int) (bool, error) {

@@ -1,5 +1,6 @@
 import { header } from "./header.js";
 import { cacheUserPremiumState } from "./premiumAccess.js";
+import { clearActionStatuses } from "./actionStatus.js";
 
 const API_BASE =
     window.location.protocol === "file:"
@@ -32,22 +33,6 @@ function escapeHTML(value) {
         '"': "&quot;",
         "'": "&#39;"
     })[char]);
-}
-
-function showToast(text, type = "success") {
-    const existing = document.querySelector(".pf-toast");
-    if (existing) existing.remove();
-
-    const toast = document.createElement("div");
-    toast.className = `pf-toast ${type}`;
-    toast.textContent = text;
-    document.body.appendChild(toast);
-
-    setTimeout(() => {
-        toast.style.opacity = "0";
-        toast.style.transform = "translateY(10px)";
-        setTimeout(() => toast.remove(), 260);
-    }, 3000);
 }
 
 export function frontProfile() {
@@ -258,16 +243,14 @@ export function frontProfile() {
                                             id="profile-email-display"
                                             type="email"
                                             value="${escapeHTML(email)}"
-                                            readonly
+                                            disabled
+                                            title="Email adalah identitas akun dan tidak dapat diubah"
                                         >
-                                        <small>Digunakan untuk masuk ke akun.</small>
+                                        <small>Identitas akun permanen; email tidak dapat diubah.</small>
                                     </div>
                                 </div>
 
-                                <p id="profile-message" class="pf-message" role="alert" hidden></p>
-
                                 <div class="pf-form-footer">
-                                    <span class="pf-photo-hint">Perubahan akan langsung disinkronkan.</span>
                                     <button
                                         type="submit"
                                         class="pf-btn pf-btn-primary"
@@ -317,10 +300,27 @@ export function frontProfile() {
                 </div>
             </section>
         </main>
+
+        <div class="pf-confirm-overlay" id="profile-confirm-overlay" hidden>
+            <section
+                class="pf-confirm-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="profile-confirm-title"
+                aria-describedby="profile-confirm-message"
+            >
+                <div class="pf-confirm-icon" aria-hidden="true">!</div>
+                <h2 id="profile-confirm-title">Konfirmasi</h2>
+                <p id="profile-confirm-message"></p>
+                <div class="pf-confirm-actions">
+                    <button type="button" class="pf-btn" id="profile-confirm-cancel">Batal</button>
+                    <button type="button" class="pf-btn pf-btn-primary" id="profile-confirm-accept">Lanjutkan</button>
+                </div>
+            </section>
+        </div>
     `;
 
     const form = document.getElementById("profile-form");
-    const message = document.getElementById("profile-message");
     const usernameInput = document.getElementById("profile-username");
     const emailDisplayInput = document.getElementById("profile-email-display");
     const displayNameEl = document.getElementById("pf-display-name");
@@ -331,7 +331,21 @@ export function frontProfile() {
     const preview = document.getElementById("profile-preview");
     const photoThumb = document.getElementById("pf-photo-thumb");
     const removePhotoButton = document.getElementById("remove-profile-photo");
+    const confirmOverlay = document.getElementById("profile-confirm-overlay");
+    const confirmTitle = document.getElementById("profile-confirm-title");
+    const confirmMessage = document.getElementById("profile-confirm-message");
+    const confirmCancelButton = document.getElementById("profile-confirm-cancel");
+    const confirmAcceptButton = document.getElementById("profile-confirm-accept");
     let hasCustomAvatar = false;
+    let savedUsername = "";
+    let isSavingProfile = false;
+
+    function updateProfileSaveState() {
+        saveButton.disabled =
+            isSavingProfile ||
+            usernameInput.disabled ||
+            usernameInput.value.trim() === savedUsername;
+    }
 
     function updateAvatarActionState(isCustom) {
         hasCustomAvatar = Boolean(isCustom);
@@ -341,16 +355,61 @@ export function frontProfile() {
             : "Tidak ada foto profil untuk dihapus";
     }
 
-    function showMessage(text, isError = false) {
-        message.textContent = text;
-        message.classList.toggle("is-error", isError);
-        message.hidden = false;
+    function showToast(text, type = "success") {
+        const existing = document.querySelector(".pf-toast");
+        if (existing) existing.remove();
+
+        const toast = document.createElement("div");
+        toast.className = `pf-toast ${type}`;
+        toast.setAttribute("role", type === "error" ? "alert" : "status");
+        toast.textContent = text;
+        document.body.appendChild(toast);
+
+        window.setTimeout(() => {
+            toast.classList.add("is-hiding");
+            window.setTimeout(() => toast.remove(), 250);
+        }, type === "error" ? 5000 : 3200);
     }
 
-    function hideMessage() {
-        message.textContent = "";
-        message.classList.remove("is-error");
-        message.hidden = true;
+    function confirmProfileAction(title, text, confirmLabel, isDanger = false) {
+        confirmTitle.textContent = title;
+        confirmMessage.textContent = text;
+        confirmAcceptButton.textContent = confirmLabel;
+        confirmAcceptButton.className = `pf-btn ${isDanger ? "pf-btn-danger" : "pf-btn-primary"}`;
+        confirmOverlay.hidden = false;
+        confirmCancelButton.focus();
+
+        return new Promise(resolve => {
+            function finish(confirmed) {
+                confirmOverlay.hidden = true;
+                confirmCancelButton.removeEventListener("click", cancel);
+                confirmAcceptButton.removeEventListener("click", accept);
+                confirmOverlay.removeEventListener("click", clickBackdrop);
+                document.removeEventListener("keydown", handleKeydown);
+                resolve(confirmed);
+            }
+
+            function cancel() {
+                finish(false);
+            }
+
+            function accept() {
+                finish(true);
+            }
+
+            function clickBackdrop(event) {
+                if (event.target === confirmOverlay) finish(false);
+            }
+
+            function handleKeydown(event) {
+                if (event.key === "Escape") finish(false);
+            }
+
+            confirmCancelButton.addEventListener("click", cancel);
+            confirmAcceptButton.addEventListener("click", accept);
+            confirmOverlay.addEventListener("click", clickBackdrop);
+            document.addEventListener("keydown", handleKeydown);
+        });
     }
 
     function syncAvatarImages(src) {
@@ -457,9 +516,10 @@ export function frontProfile() {
             const isPremium = Boolean(data.data.is_premium);
             cacheUserPremiumState(userId, isPremium);
 
+            savedUsername = username;
             usernameInput.value = username;
             usernameInput.disabled = false;
-            saveButton.disabled = false;
+            updateProfileSaveState();
 
             if (userEmail) {
                 emailDisplayInput.value = userEmail;
@@ -474,7 +534,7 @@ export function frontProfile() {
             }
         } catch (error) {
             console.error("Gagal mengambil profil:", error);
-            showMessage(error.message || "Gagal mengambil data profil.", true);
+            showToast(error.message || "Gagal mengambil data profil.", "error");
         }
     }
 
@@ -561,17 +621,23 @@ export function frontProfile() {
 
     removePhotoButton.addEventListener("click", async () => {
         if (!hasCustomAvatar) {
-            showMessage("Tidak ada foto profil kustom untuk dihapus.", true);
-            showToast("Belum ada foto profil kustom.", "error");
+            showToast("Tidak ada foto profil kustom untuk dihapus.", "error");
+            return;
+        }
+        if (!await confirmProfileAction(
+            "Hapus foto profil?",
+            "Foto profil saat ini akan dihapus dan tidak dapat dipulihkan.",
+            "Ya, hapus foto",
+            true
+        )) {
             return;
         }
 
-        hideMessage();
         removePhotoButton.disabled = true;
         photoInput.disabled = true;
 
         try {
-            const data = await getJSON(
+            await getJSON(
                 `${API_BASE}/api/user/avatar?user_id=${userId}`,
                 { method: "DELETE" }
             );
@@ -579,12 +645,8 @@ export function frontProfile() {
             syncAvatarImages(DEFAULT_AVATAR);
             updateAvatarActionState(false);
             photoInput.value = "";
-            showMessage(data.message || "Foto profil berhasil dihapus.");
-            showToast("Foto profil dihapus.", "success");
         } catch (error) {
             console.error("Gagal menghapus avatar:", error);
-            showMessage(error.message || "Gagal menghapus foto profil.", true);
-            showToast(error.message || "Gagal menghapus foto.", "error");
         } finally {
             removePhotoButton.disabled = !hasCustomAvatar;
             photoInput.disabled = false;
@@ -597,18 +659,26 @@ export function frontProfile() {
 
         const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
         if (!allowedTypes.includes(file.type)) {
-            showMessage("Format foto harus JPG, PNG, atau WEBP.", true);
+            showToast("Format foto harus JPG, PNG, atau WEBP.", "error");
             photoInput.value = "";
             return;
         }
 
         if (file.size <= 0 || file.size > 1024 * 1024) {
-            showMessage("Ukuran foto maksimal 1 MB.", true);
+            showToast("Ukuran foto maksimal 1 MB.", "error");
             photoInput.value = "";
             return;
         }
 
-        hideMessage();
+        if (!await confirmProfileAction(
+            "Ganti foto profil?",
+            "Foto profil saat ini akan diganti dengan foto yang dipilih. Lanjutkan?",
+            "Ya, ganti foto"
+        )) {
+            photoInput.value = "";
+            return;
+        }
+
         photoInput.disabled = true;
         removePhotoButton.disabled = true;
 
@@ -628,12 +698,8 @@ export function frontProfile() {
             } else {
                 await loadProfileAvatar();
             }
-            showMessage(data.message || "Foto profil berhasil disimpan.");
-            showToast("Foto profil diperbarui.", "success");
         } catch (error) {
             console.error("Gagal mengunggah foto profil:", error);
-            showMessage(error.message || "Foto profil gagal disimpan.", true);
-            showToast(error.message || "Gagal mengunggah foto.", "error");
             await loadProfileAvatar();
         } finally {
             photoInput.value = "";
@@ -644,49 +710,62 @@ export function frontProfile() {
 
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        hideMessage();
-
         const newUsername = usernameInput.value.trim();
         if (newUsername.length < 3) {
-            showMessage("Username minimal 3 karakter.", true);
+            showToast("Username minimal 3 karakter.", "error");
             return;
         }
         if (newUsername.length > 30) {
-            showMessage("Username maksimal 30 karakter.", true);
+            showToast("Username maksimal 30 karakter.", "error");
+            return;
+        }
+        if (newUsername === savedUsername) {
+            showToast("Tidak ada perubahan untuk disimpan.", "info");
+            return;
+        }
+        if (!await confirmProfileAction(
+            "Ganti nama pengguna?",
+            `Nama pengguna akan diubah menjadi "${newUsername}". Lanjutkan?`,
+            "Ya, ganti nama"
+        )) {
             return;
         }
 
-        saveButton.disabled = true;
+        isSavingProfile = true;
+        updateProfileSaveState();
         saveButton.textContent = "Menyimpan...";
         try {
-            const data = await getJSON(`${API_BASE}/api/user/profile`, {
+            await getJSON(`${API_BASE}/api/user/profile`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     id: userId,
-                    username: newUsername,
-                    email: emailDisplayInput.value || email
+                    username: newUsername
                 })
             });
 
             if (email) {
                 localStorage.setItem(usernameStorageKey, newUsername);
             }
+            savedUsername = newUsername;
             usernameInput.value = newUsername;
             syncUsernameDisplay(newUsername);
-            showMessage(data.message || "Profil berhasil diperbarui.");
-            showToast("Perubahan profil disimpan.", "success");
+            updateProfileSaveState();
+            showToast("Nama pengguna berhasil diperbarui.");
         } catch (error) {
             console.error("Gagal memperbarui profil:", error);
-            showMessage(error.message || "Gagal memperbarui username.", true);
-            showToast(error.message || "Gagal menyimpan profil.", "error");
+            showToast(error.message || "Gagal memperbarui nama pengguna.", "error");
         } finally {
-            saveButton.disabled = false;
+            isSavingProfile = false;
+            updateProfileSaveState();
             saveButton.textContent = "Simpan Perubahan";
         }
     });
 
+    usernameInput.addEventListener("input", updateProfileSaveState);
+
     document.getElementById("profile-logout").addEventListener("click", async () => {
+        clearActionStatuses();
         try {
             await fetch(`${API_BASE}/api/logout`, { method: "POST" });
         } catch (error) {
@@ -697,6 +776,7 @@ export function frontProfile() {
         localStorage.removeItem("comicid_logged_in_email");
         localStorage.removeItem("comicid_user_id");
         localStorage.removeItem("comicid_logged_in_role");
+        sessionStorage.setItem("comicid_logout_notice_pending", "1");
         window.location.href = "home.html";
     });
 

@@ -483,6 +483,16 @@
     background: var(--surface-2);
     color: var(--muted);
     cursor: default;
+    user-select: none;
+}
+
+.pf-field input:disabled {
+    background: var(--surface-2);
+    color: var(--muted);
+    cursor: not-allowed;
+    opacity: 1;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 .pf-field small {
@@ -493,27 +503,98 @@
 .pf-form-footer {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 1rem;
     padding-top: 0.5rem;
     border-top: 1px solid var(--line);
     flex-wrap: wrap;
 }
 
-.pf-message {
-    margin: 0;
-    padding: 0.65rem 0.85rem;
-    border: 1px solid rgba(139, 92, 246, 0.35);
-    background: rgba(139, 92, 246, 0.1);
-    color: var(--accent);
-    font-size: 0.82rem;
-    font-weight: 600;
+.pf-confirm-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1300;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: rgba(5, 8, 18, 0.72);
 }
 
-.pf-message.is-error {
-    border-color: rgba(239, 68, 68, 0.45);
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
+.pf-confirm-overlay[hidden] {
+    display: none;
+}
+
+.pf-confirm-dialog {
+    width: min(420px, 100%);
+    padding: 1.5rem;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.pf-confirm-icon {
+    display: grid;
+    width: 2.25rem;
+    height: 2.25rem;
+    place-items: center;
+    margin-bottom: 0.85rem;
+    border: 1px solid rgba(139, 92, 246, 0.4);
+    background: rgba(139, 92, 246, 0.14);
+    color: var(--accent);
+    font-weight: 800;
+}
+
+.pf-confirm-dialog h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.1rem;
+}
+
+.pf-confirm-dialog p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+    line-height: 1.5;
+}
+
+.pf-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    margin-top: 1.4rem;
+}
+
+.pf-toast {
+    position: fixed;
+    top: 24px;
+    right: 24px;
+    z-index: 1200;
+    max-width: min(420px, calc(100vw - 48px));
+    padding: 0.85rem 1.25rem;
+    color: #ffffff;
+    font-size: 0.9rem;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.pf-toast.success {
+    background: #16a34a;
+}
+
+.pf-toast.error {
+    background: #dc2626;
+}
+
+.pf-toast.info {
+    background: #2563eb;
+}
+
+.pf-toast.is-hiding {
+    opacity: 0;
+    transform: translateY(-10px);
 }
 
 /* Danger / Session Zone */
@@ -534,27 +615,6 @@
     font-size: 0.83rem;
     color: var(--muted);
 }
-
-/* Toast */
-.pf-toast {
-    position: fixed;
-    right: 24px;
-    bottom: 24px;
-    z-index: 10100;
-    max-width: 360px;
-    padding: 0.8rem 1.1rem;
-    border-radius: 0;
-    font-size: 0.84rem;
-    font-weight: 600;
-    color: #ffffff;
-    background: #1e293b;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
-    transition: opacity 0.25s ease, transform 0.25s ease;
-}
-
-.pf-toast.success { background: #15803d; }
-.pf-toast.error { background: #b91c1c; }
 
 /* Responsive */
 @media (max-width: 860px) {

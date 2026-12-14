@@ -14,6 +14,7 @@ const STATUS_STYLE = `
 .comicid-status-toast span { color: #60646c; font-weight: 400; }
 @media (prefers-reduced-motion: reduce) { .comicid-status-toast { transition: none; } }
 `;
+const LOGOUT_NOTICE_KEY = 'comicid_logout_notice_pending';
 
 function getStatusHost() {
     let host = document.getElementById('comicid-action-status');
@@ -31,6 +32,10 @@ function getStatusHost() {
         document.body.appendChild(host);
     }
     return host;
+}
+
+export function clearActionStatuses() {
+    document.getElementById('comicid-action-status')?.replaceChildren();
 }
 
 function createStatus(title, detail, state = 'loading') {
@@ -110,7 +115,12 @@ export function installActionStatus() {
 
     window.fetch = async function (input, init) {
         const { method, path } = getRequestInfo(input, init);
-        const shouldShow = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && path.startsWith('/api/');
+        const shouldShow =
+            ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
+            path.startsWith('/api/') &&
+            !(method === 'POST' && path.toLowerCase() === '/api/ads') &&
+            !(method === 'POST' && path.toLowerCase() === '/api/comics/view') &&
+            !path.toLowerCase().endsWith('/api/logout');
         const label = actionLabel(method, path);
         const status = shouldShow ? createStatus('Sedang diproses', `${label}…`) : null;
 
@@ -130,4 +140,13 @@ export function installActionStatus() {
             throw error;
         }
     };
+
+    if (sessionStorage.getItem(LOGOUT_NOTICE_KEY) === '1') {
+        sessionStorage.removeItem(LOGOUT_NOTICE_KEY);
+        const status = createStatus('Logout berhasil', 'Anda telah keluar dari akun.', 'success');
+        window.setTimeout(() => {
+            status.toast.classList.remove('is-visible');
+            window.setTimeout(() => status.toast.remove(), 220);
+        }, 3000);
+    }
 }

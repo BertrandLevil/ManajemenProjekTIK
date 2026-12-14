@@ -853,7 +853,8 @@ export function frontManajemenUser() {
 
                         <div class="um-form-group">
                             <label for="um-edit-email">Email</label>
-                            <input type="email" id="um-edit-email" class="um-form-input" value="${escapeHTML(user.email)}" required>
+                            <input type="email" id="um-edit-email" class="um-form-input" value="${escapeHTML(user.email)}" disabled title="Email adalah identitas akun dan tidak dapat diubah">
+                            <small class="um-form-hint">Identitas akun permanen; email tidak dapat diubah.</small>
                         </div>
 
                         <div class="um-form-group">
@@ -907,7 +908,6 @@ export function frontManajemenUser() {
         document.getElementById("um-edit-user-form").addEventListener("submit", async (e) => {
             e.preventDefault();
             const username = document.getElementById("um-edit-username").value.trim();
-            const email = document.getElementById("um-edit-email").value.trim();
             const role = document.getElementById("um-edit-role").value;
             const is_premium = document.getElementById("um-edit-premium").checked;
             const password = document.getElementById("um-edit-password").value.trim();
@@ -920,7 +920,6 @@ export function frontManajemenUser() {
                     body: JSON.stringify({
                         id: user.id,
                         username,
-                        email,
                         role,
                         is_premium,
                         password
@@ -937,7 +936,6 @@ export function frontManajemenUser() {
                 }
             } catch {
                 user.username = username;
-                user.email = email;
                 user.role = role;
                 user.is_premium = is_premium;
                 showToast("Data user berhasil diperbaharui", "success");

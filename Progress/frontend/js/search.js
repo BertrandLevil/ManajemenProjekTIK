@@ -72,7 +72,7 @@ export function setupSearch(allComics) {
             ${
                 filtered.length
                     ? `<div class="comic-grid">
-                        ${filtered.map(comicCard).join("")}
+                        ${filtered.map(comic => comicCard(comic)).join("")}
                     </div>`
                     : `<p class="empty-results">
                         Tidak ada komik yang cocok. Coba kata kunci lain.
