@@ -63,9 +63,9 @@ export function frontReview(comic, chapter = null) {
     function frontRatings() {
         const average = ratings.length
             ? ratings.reduce((sum, item) => sum + item.score, 0) / ratings.length
-            : Number(comic.rating) || 0;
+            : 0;
         const clampedAvg = Math.min(5, Math.max(0, average));
-        const fillPct = (clampedAvg / 5) * 100;
+        const fillPct = ratings.length ? (clampedAvg / 5) * 100 : 0;
 
         const currentEmail = localStorage.getItem("comicid_logged_in_email") || "";
         const userRating = currentEmail
@@ -86,7 +86,7 @@ export function frontReview(comic, chapter = null) {
                             <strong>${clampedAvg.toFixed(1)}</strong>
                             <span>/ 5</span>
                         </div>
-                        <div class="rating-avg-stars" aria-label="Rata-rata ${clampedAvg.toFixed(1)} dari 5 bintang">
+                        <div class="rating-avg-stars" aria-label="${ratings.length ? `Rata-rata ${clampedAvg.toFixed(1)} dari 5 bintang` : "Belum ada penilaian pembaca"}">
                             <div class="rating-stars-track">
                                 ${Array.from({ length: 5 }, () => renderStarSvg(16, false)).join("")}
                             </div>
@@ -97,7 +97,7 @@ export function frontReview(comic, chapter = null) {
                         <p class="rating-score-meta">
                             ${ratings.length
                                 ? `${ratings.length} penilaian pembaca`
-                                : "Rating awal komik"}
+                                : "Belum ada penilaian"}
                         </p>
                     </div>
 
