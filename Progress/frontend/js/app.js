@@ -20,6 +20,9 @@ import { frontPremium } from "./premium.js";
 import { frontTrending } from "./trending.js";
 import { frontLatest } from "./latest.js";
 import { frontBookmark } from "./bookmark.js";
+import { frontRecommendations } from "./recommendations.js";
+import { frontComics } from "./comics.js";
+import { frontPopular } from "./popular.js";
 
 function ensureFavicon() {
     if (!document.querySelector('link[rel="icon"]')) {
@@ -44,6 +47,15 @@ document.addEventListener("DOMContentLoaded", () => {
             break;
         case "trending":
             frontTrending();
+            break;
+        case "recommendations":
+            frontRecommendations();
+            break;
+        case "comics":
+            frontComics();
+            break;
+        case "popular":
+            frontPopular();
             break;
         case "register":
             frontRegister();

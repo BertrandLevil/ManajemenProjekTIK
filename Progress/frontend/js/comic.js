@@ -3,6 +3,7 @@ import { header, setupSidebar } from "./header.js";
 import { frontReview } from "./review.js";
 import { getApiBase, getAllComics, mapApiComicToLocal, normalizeVerificationStatus } from "./comicData.js";
 import { updateThemeButton } from "./theme.js";
+import { mountSimilarRecommendations } from "./recommendations.js";
 import {
     getViewerAccessState,
     isChapterPremiumTier,
@@ -603,6 +604,8 @@ export async function frontComicDetail() {
                     <h2>Komentar</h2>
                     <div id="detail-comments"></div>
                 </section>
+
+                <section class="detail-section detail-similar-section" id="similar-comics-section" hidden></section>
             </main>
         `;
         
@@ -664,6 +667,7 @@ export async function frontComicDetail() {
         }
 
         frontReview(comic);
+        mountSimilarRecommendations(comic, "similar-comics-section");
 
         // Catat dan tampilkan jumlah views komik dari database (tabel comic_views)
         const currentUserId = getBookmarkUserId();

@@ -1,0 +1,132 @@
+.rec-card-slot {
+    display: flex;
+    min-width: 0;
+}
+
+.rec-card-slot .comic-card {
+    width: 100%;
+}
+
+.rec-card-reason {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 14px 12px;
+    border-top: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface-2) 65%, var(--bg));
+}
+
+.rec-card-match {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+}
+
+.rec-card-reason-text {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+}
+
+.rec-detail-heading {
+    margin-bottom: 18px;
+}
+
+.rec-detail-heading h2 {
+    margin: 0;
+}
+
+.rec-detail-grid {
+    gap: 18px;
+}
+
+/* Skeleton loading cards */
+.rec-skeleton-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px;
+}
+
+.rec-skeleton-card {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+}
+
+.rec-skeleton-cover {
+    aspect-ratio: 3 / 4;
+    background: linear-gradient(
+        90deg,
+        var(--surface-2) 25%,
+        color-mix(in srgb, var(--surface-2) 70%, var(--line)) 50%,
+        var(--surface-2) 75%
+    );
+    background-size: 200% 100%;
+    animation: recShimmer 1.3s infinite linear;
+}
+
+.rec-skeleton-lines {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+}
+
+.rec-skeleton-line {
+    display: block;
+    height: 12px;
+    border-radius: 6px;
+    background: var(--surface-2);
+}
+
+.rec-skeleton-line.is-title {
+    width: 78%;
+    height: 16px;
+}
+
+.rec-skeleton-line.is-meta {
+    width: 56%;
+}
+
+.rec-skeleton-line.is-pill {
+    width: 90%;
+    height: 22px;
+}
+
+@keyframes recShimmer {
+    from {
+        background-position: 200% 0;
+    }
+    to {
+        background-position: -200% 0;
+    }
+}
+
+@media (max-width: 900px) {
+    .rec-skeleton-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+    }
+}
+
+@media (max-width: 560px) {
+    .rec-skeleton-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+    }
+
+    .rec-card-reason {
+        padding: 9px 11px 11px;
+    }
+}

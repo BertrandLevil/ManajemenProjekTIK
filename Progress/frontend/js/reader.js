@@ -188,7 +188,8 @@ export async function frontReader() {
                 ${createNavigation(
                     comic.id,
                     previousChapter,
-                    nextChapter
+                    nextChapter,
+                    "reader-bottom-nav"
                 )}
 
                 <section class="reader-comments-section">
@@ -216,23 +217,26 @@ export async function frontReader() {
             return;
         }
 
+        const canManage = isLoggedIn && viewerRole === "Kreator" && Number(comic.creatorId) === viewerId;
+
         if (!currentChapter) {
-            readerContent.innerHTML = `
-                <div class="reader-loading">
-                    <h2>Chapter ${chapterNumber} belum memiliki konten.</h2>
-                    <p>Halaman chapter belum tersedia.</p>
-                </div>
-            `;
+            renderEmptyChapterState(readerContent, {
+                comic,
+                chapterNumber,
+                title: `Chapter ${chapterNumber} belum memiliki konten`,
+                description: "Kreator belum mengunggah halaman untuk chapter ini. Silakan periksa daftar chapter lain atau kembali lagi nanti.",
+                canManage
+            });
             return;
         }
 
         if (chapterSource === "local") {
-            await renderLocalChapterImages(currentChapter);
+            await renderLocalChapterImages(currentChapter, { comic, chapterNumber, canManage });
         } else if (chapterSource === "backend") {
             const chapterId = Number(currentChapter.id);
 
             if (chapterId > 0) {
-                const loadedOk = await renderChapterImages(chapterId, comic, chapterNumber, accessState);
+                const loadedOk = await renderChapterImages(chapterId, comic, chapterNumber, accessState, canManage);
 
                 const userId = parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
                 if (loadedOk && userId > 0 && verificationStatus === "Approved") {
@@ -243,11 +247,11 @@ export async function frontReader() {
                     }).catch(err => console.warn("Record history ke server:", err));
                 }
             } else {
-                readerContent.innerHTML = `
-                    <div class="reader-loading">
-                        <h2>Chapter belum memiliki halaman.</h2>
-                    </div>
-                `;
+                renderEmptyChapterState(readerContent, {
+                    comic,
+                    chapterNumber,
+                    canManage
+                });
             }
         }
 
@@ -312,17 +316,13 @@ async function getChapterImage(imageId) {
     });
 }
 
-async function renderLocalChapterImages(chapter) {
+async function renderLocalChapterImages(chapter, options = {}) {
     const container = document.getElementById("reader-pdf-content");
 
     if (!container) return;
 
     if (!Array.isArray(chapter.pages) || chapter.pages.length === 0) {
-        container.innerHTML = `
-            <div class="reader-loading">
-                <h2>Chapter belum memiliki halaman.</h2>
-            </div>
-        `;
+        renderEmptyChapterState(container, options);
         return;
     }
 
@@ -376,9 +376,9 @@ async function renderLocalChapterImages(chapter) {
     }
 }
 
-function createNavigation(comicId, previous, next) {
+function createNavigation(comicId, previous, next, navId = "") {
     return `
-        <nav class="reader-navigation">
+        <nav class="reader-navigation"${navId ? ` id="${navId}"` : ""}>
 
             ${
                 previous
@@ -407,7 +407,7 @@ function createNavigation(comicId, previous, next) {
     `;
 }
 
-async function renderChapterImages(chapterId, comic, chapterNumber, accessState) {
+async function renderChapterImages(chapterId, comic, chapterNumber, accessState, canManage = false) {
     const container = document.getElementById("reader-pdf-content");
 
     if (!container) return false;
@@ -441,12 +441,7 @@ async function renderChapterImages(chapterId, comic, chapterNumber, accessState)
     );
 
     if (pages.length === 0) {
-        container.innerHTML = `
-            <div class="reader-loading">
-                <h2>Chapter belum memiliki halaman.</h2>
-                <p>Silakan kembali lagi nanti.</p>
-            </div>
-        `;
+        renderEmptyChapterState(container, { comic, chapterNumber, canManage });
         return true;
     }
 
@@ -508,6 +503,66 @@ function normalizeImageUrl(filePath) {
 
     return `${getApiBase()}/storage/` +
         path.split("/").map(segment => encodeURIComponent(segment)).join("/");
+}
+
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+}
+
+function renderEmptyChapterState(container, {
+    comic = null,
+    chapterNumber = null,
+    title = "",
+    description = "",
+    canManage = false
+} = {}) {
+    if (!container) return;
+
+    const bottomNav = document.getElementById("reader-bottom-nav");
+    if (bottomNav) {
+        bottomNav.hidden = true;
+    }
+
+    const chapterLabel = Number.isInteger(Number(chapterNumber)) && Number(chapterNumber) > 0
+        ? `Chapter ${Number(chapterNumber)}`
+        : "Chapter ini";
+    const headingText = title || `${chapterLabel} belum memiliki halaman`;
+    const bodyText = description || "Kreator belum mengunggah halaman untuk chapter ini. Silakan kembali lagi nanti atau jelajahi chapter lainnya.";
+    const comicDetailHref = comic?.id ? `comic.html?id=${encodeURIComponent(comic.id)}` : "comics.html";
+
+    const primaryAction = canManage
+        ? `<a class="reader-empty-btn reader-empty-btn--primary" href="manajemenDataKomik.html">Unggah Halaman di Studio</a>`
+        : `<a class="reader-empty-btn reader-empty-btn--primary" href="${comicDetailHref}">Kembali ke Daftar Chapter</a>`;
+
+    const secondaryAction = canManage
+        ? `<a class="reader-empty-btn reader-empty-btn--ghost" href="${comicDetailHref}">Lihat Daftar Chapter</a>`
+        : `<a class="reader-empty-btn reader-empty-btn--ghost" href="comics.html">Jelajahi Komik Lain</a>`;
+
+    container.innerHTML = `
+        <section class="reader-empty-card" aria-label="Status halaman chapter">
+            <div class="reader-empty-icon" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/>
+                    <path d="M9.5 9.5h5"/>
+                    <path d="M9.5 13h3"/>
+                </svg>
+            </div>
+            <p class="reader-empty-eyebrow">HALAMAN BELUM TERSEDIA</p>
+            <h2>${escapeHTML(headingText)}</h2>
+            <p class="reader-empty-desc">${escapeHTML(bodyText)}</p>
+            <div class="reader-empty-actions">
+                ${primaryAction}
+                ${secondaryAction}
+            </div>
+        </section>
+    `;
 }
 
 function showError(app, message) {

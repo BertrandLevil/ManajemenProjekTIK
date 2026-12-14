@@ -6,6 +6,7 @@ import { heroSlide, setupCarousel } from "./carousel.js";
 import { setupSearch } from "./search.js";
 import { updateThemeButton } from "./theme.js";
 import { getCachedViewerAccessState, getViewerAccessState, renderAdBanner, syncAdSlots } from "./premiumAccess.js";
+import { mountHomeRecommendations } from "./recommendations.js";
 
 export function frontHome() {
     const app = document.getElementById("app");
@@ -32,6 +33,10 @@ export function frontHome() {
         const latest = [...allComics]
             .sort((a, b) => Number(b.chapter) - Number(a.chapter))
             .slice(0, 4);
+
+        const ctaCovers = allComics
+            .filter(comic => Boolean(comic.cover))
+            .slice(0, 6);
 
         const email = localStorage.getItem("comicid_logged_in_email");
         const role = localStorage.getItem("comicid_logged_in_role");
@@ -110,7 +115,8 @@ export function frontHome() {
                 </label>
             </section>
 
-            <section class="category-section">
+            <section class="category-section" aria-label="Filter format komik">
+                <p class="filter-group-label">Format</p>
                 <div class="category-list" id="category-list">
                     ${["All", "Komik", "Manga", "Manhwa", "Manhua", "Comic"]
                         .map(
@@ -125,7 +131,8 @@ export function frontHome() {
                 </div>
             </section>
 
-            <section class="genre-section">
+            <section class="genre-section" aria-label="Filter genre komik">
+                <p class="filter-group-label">Genre</p>
                 <div class="genre-list" id="genre-list">
                     ${[
                         "All",
@@ -177,6 +184,8 @@ export function frontHome() {
                 class="search-results"
                 hidden></div>
 
+            <div id="home-recommendations-slot"></div>
+
             ${comicSection(
                 "Trending sekarang",
                 "PALING DIBICARAKAN",
@@ -213,7 +222,20 @@ export function frontHome() {
             )}
 
             <section class="bottom-cta">
-                <div>
+                ${ctaCovers.length ? `
+                    <div class="bottom-cta-bg" aria-hidden="true">
+                        <div class="bottom-cta-collage">
+                            ${ctaCovers.map(comic => `
+                                <div class="bottom-cta-tile">
+                                    <img src="${escapeChipHTML(comic.cover)}" alt="" loading="lazy">
+                                </div>
+                            `).join("")}
+                        </div>
+                    </div>
+                ` : ""}
+                <div class="bottom-cta-scrim" aria-hidden="true"></div>
+
+                <div class="bottom-cta-copy">
                     <p class="section-eyebrow">CERITAMU DIMULAI DI SINI</p>
                     <h2>Temukan dunia baru di setiap halaman.</h2>
                     <p>
@@ -221,8 +243,11 @@ export function frontHome() {
                     </p>
                 </div>
 
-                <a class="button-primary" href="comics.html">
-                    Jelajahi ComicID →
+                <a class="button-primary bottom-cta-btn" href="comics.html">
+                    <span>Jelajahi ComicID</span>
+                    <svg class="bottom-cta-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M5 12h14m0 0-7-7m7 7-7 7"></path>
+                    </svg>
                 </a>
             </section>
         </main>
@@ -253,6 +278,7 @@ export function frontHome() {
         setupSearch(allComics);
 
         syncCategoriesFromServer();
+        mountHomeRecommendations("home-recommendations-slot");
     }
 
     renderHome();

@@ -16,14 +16,17 @@
         margin-right: 60px;
     }
 
-    .hero-content {
-        width: 65%;
-        padding: 30px;
+    .hero-slide {
+        padding: 32px;
     }
 
-    .hero-art {
-        width: 35%;
-        opacity: .7;
+    .hero-panels {
+        left: 40%;
+        gap: 8px;
+    }
+
+    .hero-panel:last-child {
+        display: none;
     }
 
     .comic-grid {
@@ -70,46 +73,58 @@
 
     .hero-carousel,
     .hero-slide {
-        min-height: 390px;
+        min-height: 360px;
     }
 
-    .hero-content {
-        width: 100%;
-        padding: 28px 22px;
+    .hero-slide {
+        padding: 26px 20px;
     }
-    
+
+    .hero-panels {
+        left: 0;
+        right: 0;
+        opacity: 0.42;
+        -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.25) 0%, #000 100%);
+        mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.25) 0%, #000 100%);
+    }
+
+    .hero-panel:not(.is-featured) {
+        display: none;
+    }
+
+    .hero-panel.is-featured {
+        transform: none;
+        border-radius: 0;
+        border: 0;
+    }
+
+    .hero-panel.is-featured .hero-panel-img {
+        transform: none;
+    }
+
+    .hero-overlay {
+        background: linear-gradient(
+            180deg,
+            rgba(8, 9, 18, 0.72) 0%,
+            rgba(8, 9, 18, 0.92) 55%,
+            #080912 100%
+        );
+    }
+
     .hero-content h1 {
-        max-width: 65%;
-        font-size: 37px;
+        font-size: 30px;
         overflow-wrap: anywhere;
     }
-    
+
     .hero-description {
-        width: 65%;
-        max-width: 300px;
         font-size: 13px;
         line-height: 1.5;
-        display: -webkit-box;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 3;
-        line-clamp: 3;
-        overflow: hidden;
-        overflow-wrap: anywhere;
-    }
-    
-    .hero-art {
-        width: 45%;
-        opacity: .35;
-    }
-
-    .hero-art span {
-        font-size: 180px;
     }
 
     .button-primary,
     .button-outline {
-        padding: 11px 12px;
-        font-size: 12px;
+        padding: 10px 14px;
+        font-size: 13px;
     }
 
     .comic-grid {
