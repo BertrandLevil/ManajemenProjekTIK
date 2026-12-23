@@ -3,16 +3,13 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 02, 2026 at 08:33 AM
+-- Generation Time: Dec 23, 2026 at 09:17 AM
 -- Server version: 8.0.30
 -- PHP Version: 8.1.10
 
 SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
 START TRANSACTION;
 SET time_zone = "+00:00";
-
-CREATE DATABASE IF NOT EXISTS `comicid` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE `comicid`;
 
 
 /*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
@@ -147,6 +144,39 @@ CREATE TABLE `histori_baca` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `iklan_banner`
+--
+
+CREATE TABLE `iklan_banner` (
+  `id` bigint NOT NULL,
+  `badge_text` varchar(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'IKLAN COMICID',
+  `title` varchar(180) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` varchar(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `cta_text` varchar(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Aktifkan Premium',
+  `target_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'premium.html',
+  `image_url` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `slots` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'home,detail,reader',
+  `accent_theme` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'gold',
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `sort_order` int NOT NULL DEFAULT '1',
+  `clicks` bigint UNSIGNED NOT NULL DEFAULT '0',
+  `impressions` bigint UNSIGNED NOT NULL DEFAULT '0',
+  `created_by` int DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `iklan_banner`
+--
+
+INSERT INTO `iklan_banner` (`id`, `badge_text`, `title`, `description`, `cta_text`, `target_url`, `image_url`, `slots`, `accent_theme`, `is_active`, `sort_order`, `clicks`, `impressions`, `created_by`, `updated_at`, `created_at`) VALUES
+(1, 'IKLAN COMICID PREMIUM', 'Baca Tanpa Iklan & Buka Semua Chapter Eksklusif', 'Aktifkan keanggotaan Premium untuk menyembunyikan seluruh banner iklan dan mengakses chapter terkunci tanpa batas.', 'Aktifkan Premium', 'premium.html', '../assets/ads/banner-premium.svg', 'home,detail,reader', 'gold', 1, 1, 0, 0, NULL, '2026-12-23 09:15:50', '2026-12-23 09:15:50'),
+(2, 'SPONSOR FESTIVAL KREATOR', 'Dukung Karya Kreator Lokal & Jelajahi Seri Terbaru', 'Temukan komik original pilihan setiap minggu di ComicID dan ikuti perkembangan chapter favoritmu.', 'Jelajahi Trending', 'trending.html', '../assets/ads/banner-festival.svg', 'home,detail', 'violet', 1, 2, 0, 0, NULL, '2026-12-23 09:15:50', '2026-12-23 09:15:50');
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `kategori`
 --
 
@@ -192,7 +222,7 @@ CREATE TABLE `komentar_rating` (
   `isi_komentar` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `nilai_rating` int NOT NULL,
   `tanggal_komentar` datetime NOT NULL
-) ;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -229,16 +259,16 @@ CREATE TABLE `komik` (
 -- Dumping data for table `komik`
 --
 
-INSERT INTO `komik` (`id`, `creatorID`, `title`, `author`, `studio`, `category`, `genre`, `chapter`, `rating`, `color`, `status`, `is_featured`, `isTrending`, `isPopular`, `description`, `cover`, `is_premium`, `free_chapters`, `verification_status`) VALUES
-(1, 11, 'Solo Leveling', 'Chugong', '[\"Redice Studio\"]', 'Manhwa', '[\"Fantasy\", \"Action\", \"Adventure\", \"Drama\"]', 179, 9.10, 'purple', 'End', 0, 1, 1, 'Manhwa Solo Leveling yang dibuat oleh komikus bernama Chugong ini bercerita tentang 10 tahun yang lalu setelah Gerbang yang menghubungkan dunia nyata dengan dunia monster terbuka beberapa orang biasa setiap hari menerima kekuatan untuk berburu monster di dalam Gerbang. Mereka dikenal sebagai Pemburu. Namun tidak semua Pemburu kuat, Nama saya Sung JinWoo seorang Pemburu peringkat E Saya seseorang yang harus mempertaruhkan nyawanya di ruang bawah tanah paling rendah Terlemah di Dunia. Tidak memiliki keterampilan apa pun untuk ditampilkan saya hampir tidak mendapatkan uang yang dibutuhkan dengan bertarung di ruang bawah tanah berlevel rendah. Setidaknya sampai saya menemukan ruang bawah tanah tersembunyi dengan kesulitan tersulit dalam ruang bawah tanah peringkat D. Pada akhirnya saat aku menerima kematian tibatiba aku menerima kekuatan aneh log pencarian yang hanya bisa kulihat rahasia untuk naik level yang hanya aku yang tahu. Jika saya berlatih sesuai dengan pencarian saya dan monster yang diburu level saya akan naik Berubah dari Hunter terlemah menjadi Hunter S rank terkuat.', '../assets/coverComic/Solev.jpg', 1, 3, 'Approved'),
-(2, 12, 'The Siren: Becoming the Villain\'s Family', 'Sol Leesu (설이수 / Seol Yi-soo)', '[\"ODR\"]', 'Manhwa', '[\"Shoujo\", \"Drama\", \"Fantasy\", \"Historical\", \"Romance\"]', 181, 9.60, 'pink', 'End', 0, 0, 1, 'Setelah ibunya yang seorang siren meninggal, Aria menjadi burung yang terkurung dan harus bernyanyi untuk kaisar sampai mati. Di saat dia hampir mati, Lloyd, grand duke iblis datang dan membawa Aria keluar dari kandang burung. Saat itu Aria berpikir... \'Kalau ada kehidupan selanjutnya, aku akan menolongmu.\' Ketika ia membuka mata, Aria kembali pada waktu di mana dia berusia 10 tahun. Saat itu dia berencana untuk melakukan pernikahan kontrak dengan Lloyd demi melindungi dirinya dan Lloyd.', '../assets/coverComic/TheSirenVillain.jpg', 0, 0, 'Approved'),
-(3, 13, 'Author of My Destiny', 'Gyeoulip (겨울잎)', '[\"Yeondam\", \"Daon\"]', 'Manhwa', '[\"Shoujo\", \"Fantasy\", \"Historical\"]', 150, 9.40, 'gold', 'End', 0, 1, 1, 'Dalam novel “Kaisar dan Saintess,” pemeran utama pria dan pemeran utama wanita mampu mengalahkan naga dan iblis terkutuk, serta bos terakhir di cerita tersebut dengan cinta mereka yang indah. “…Haha. Aku lebih baik mati sekarang, jadi aku bisa pergi dengan tenang.” Daripada memiliki masa depan yang cemerlang dan dipuji sebagai penyihir jenius, aku hanya ingin masa depan yang aman di mana aku bisa memiliki masa pensiun yang nyaman … Itulah yang kuinginkan, tapi ketika dunia ini berakhir, akulah bos terakhirnya. Tolong, biarkan aku hidup … Namun, “Tunggu, bukankah ini pemeran utama pria, Siegren?” “Kenapa dia ada di sini?” Siegren, pemeran pria heroik yang akan menyelamatkan dunia, sedang sekarat tepat di depan mataku? Pemeran pria yang pikiran dan tubuhnya compang-camping karena berguling-guling di medan perang. “Siegren, aku yakin kau akan memiliki banyak hal untuk dilakukan di masa depan.” “Aku berjanji akan membantumu mencapainya.” Ketika aku melihat luka Siegren, aku membuat janji. Orang ini, yang menderita karena kalimat yang kutulis. Aku berjanji untuk memberinya kebahagiaan, masa depan yang cemerlang, dan kehidupan yang nyaman.', '../assets/coverComic/AuthorofMyOwnDestiny.webp', 1, 3, 'Approved'),
-(4, 14, 'Soul Land II', 'Tang Jia San Shao', '[\"Changsha Angel Culture Co., Ltd\", \"Magic Comic\"]', 'Manhua', '[\"Action\", \"Adventure\", \"Cultivation\", \"Xianxia\", \"Romance\"]', 498, 7.60, 'pink', 'End', 0, 0, 1, 'Setelah kejadian di Soul Land pertama, kehidupan di dunia ini memasuki era baru yang penuh dengan tantangan dan kesempatan bagi para jiwa petarung. Tokoh utama melanjutkan perjalanan untuk mengembangkan kekuatan jiwa mereka dengan menghadapi lawan-lawan yang semakin kuat dan misteri yang tersembunyi di balik dunia jiwa. Dalam perjalanannya, mereka menemukan persahabatan sejati dan belajar arti sejati dari kekuatan dan tanggung jawab. Selain itu, konflik antar kerajaan jiwa dan organisasi rahasia memicu pertarungan yang tidak hanya menguji kemampuan bertarung namun juga strategi dan tanggung jawab. Seiring waktu berlalu, para protagonis harus menjaga keseimbangan antara dunia nyata dan dunia jiwa agar tidak runtuh, sambil menghadapi ancaman besar yang mengancam kedamaian seluruh Soul Land.', '../assets/coverComic/SoulLand2.webp', 0, 0, 'Approved'),
-(5, 15, 'Shadow Slave', 'Guiltythree', '[\"Aethon Studio\"]', 'Manhwa', '[\"Action\", \"Adventure\", \"Fantasy\", \"Tragedy\"]', 40, 9.30, 'teal', 'New', 0, 1, 0, 'Tumbuh dalam kemiskinan, Sunny tidak pernah mengharapkan hal baik dari kehidupan. Namun, bahkan dia pun tidak menduga akan terpilih oleh Nightmare Spell dan menjadi salah satu dari Awakened. Kelompok elit orang-orang yang diberkahi dengan kekuatan supernatural. Berpindah ke dunia sihir yang hancur, ia mendapati dirinya menghadapi monster-monster mengerikan dan para Awakened lainnya dalam pertempuran maut untuk bertahan hidup. Lebih buruk lagi, kekuatan bayangan yang ia terima ternyata memiliki efek samping kecil dan berpotensi fatal. Tapi itu tidak akan menghentikannya. Terlahir sebagai budak. Ditakdirkan untuk mati. Dia memilih untuk bertahan hidup. Tidak peduli berapa pun harganya', '../assets/coverComic/ShadowSlave.webp', 1, 3, 'Approved'),
-(6, 16, 'Dedes', 'Esti Siwi / Egestigi', '[\"Esti Siwi\", \"Egestigi\"]', 'Komik', '[\"Shoujo\", \"Kingdom\", \"Drama\", \"Historical\", \"Transmigration\"]', 131, 8.50, 'red', 'End', 0, 0, 1, 'Isekai yang diangkat dari kisah sejarah Indonesia! Seorang mahasiswi tiba-tiba terbangun di tubuh Dedes, seorang gadis yang kelak akan menjadi ibu bagi para raja di tanah Jawa. Tetapi, semakin lama berada dalam tubuh Dedes, dia menyadari bahwa sejarah yang ada tak sepenuhnya benar.', '../assets/coverComic/Dedes.jpg', 0, 0, 'Approved'),
-(7, 17, 'Chainsaw Man', 'Tatsuki Fujimoto', '[\"Fujimoto-gumi\"]', 'Manga', '[\"Action\", \"Comedy\", \"Drama\", \"Horror\", \"Mature\", \"Shounen\", \"Supernatural\"]', 15, 9.80, 'green', 'End', 0, 0, 1, 'Chainsaw Man mengisahkan Denji, seorang pemuda yang hidupnya penuh dengan hutang warisan ayahnya dan berjuang untuk bertahan hidup dengan bekerja sebagai pemburu iblis bersama anjing setan peliharaannya yang juga menjadi gergaji mesin. Suatu hari, setelah dikhianati dan dibunuh, Denji berhasil dihidupkan kembali dengan menyatu bersama anjing setan tersebut sehingga ia menjadi manusia setengah iblis dengan kemampuan unik. Dengan kekuatan barunya, Denji direkrut oleh organisasi pemburu iblis pemerintah yang memiliki tujuan untuk memberantas ancaman iblis lain di masyarakat. Sambil menghadapi berbagai musuh mematikan, Denji juga berusaha memahami kehidupan dan keinginannya untuk memiliki kebahagiaan sederhana di tengah dunia yang kejam dan penuh bahaya ini.', '../assets/coverComic/ChainsawMan.jpg', 0, 0, 'Approved'),
-(8, 18, 'Magic Emperor', 'Nightingale', '[\"Night Comic Studio\"]', 'Manhua', '[\"Action\", \"Adventure\", \"Fantasy\", \"Xianxia\"]', 924, 8.60, 'red', 'On-going', 0, 0, 1, 'Karena dia memiliki warisan Ancient Demonic emperor Demonic Emperor Zhuo Yifan menemui nasib sial karena dikhianati dan dibunuh oleh murid kepercayaannya. Setelah terlahir kembali kultivasinya kembali ke nol dan dia terjebak oleh heart demon tidak diberi pilihan selain menjadi pengurus rumah tangga dari satusatunya nona tertua Keluarga Luo Dari menjadi Demonic Emperor menjadi pengurus rumah tangga yang tidak penting bagaimana dia bisa bergaul dengan eart demon eldest miss dan kekuatan apa yang akan dia peroleh untuk memimpin dirinya sendiri dan keluarga yang menurun untuk bangkit kembali ke puncak benua.', '../assets/coverComic/MagicEmperor.JPEG', 0, 0, 'Approved'),
-(9, 19, 'Genshin Impact', 'Hoyoverse', '[\"Hoyoverse\"]', 'Comic', '[\"Action\", \"Adventure\", \"Fantasy\", \"Drama\", \"Supernatural\", \"Mystery\"]', 13, 9.80, 'pink', 'On-going', 0, 0, 1, 'Kamu telah tiba di Teyvat, sebuah dunia fantasi di mana tujuh elemen mengalir, berpadu, menari dan beradu. Malapetaka yang melanda 500 tahun lalu kini telah sirna, namun kedamaian masih belum juga terpulihkan di kota angin, Mondstadt. Organisasi Fatui kini berkuasa dan menindas seluruh negara sambil bersembunyi di balik nama perlindungan. Di waktu yang sama kegelapan dari masa lalu telah terjaga, dan menunggu kesempatan untuk membalaskan dendamnya...', '../assets/coverComic/GenshinImpact.JPG', 0, 0, 'Approved');
+INSERT INTO `komik` (`id`, `creatorID`, `title`, `author`, `studio`, `category`, `genre`, `chapter`, `rating`, `color`, `status`, `is_featured`, `isTrending`, `isPopular`, `description`, `cover`, `is_premium`, `free_chapters`, `verification_status`, `verification_note`, `verified_by`, `verified_at`) VALUES
+(1, 11, 'Solo Leveling', 'Chugong', '[\"Redice Studio\"]', 'Manhwa', '[\"Fantasy\", \"Action\", \"Adventure\", \"Drama\"]', 179, 9.10, 'purple', 'End', 0, 1, 1, 'Manhwa Solo Leveling yang dibuat oleh komikus bernama Chugong ini bercerita tentang 10 tahun yang lalu setelah Gerbang yang menghubungkan dunia nyata dengan dunia monster terbuka beberapa orang biasa setiap hari menerima kekuatan untuk berburu monster di dalam Gerbang. Mereka dikenal sebagai Pemburu. Namun tidak semua Pemburu kuat, Nama saya Sung JinWoo seorang Pemburu peringkat E Saya seseorang yang harus mempertaruhkan nyawanya di ruang bawah tanah paling rendah Terlemah di Dunia. Tidak memiliki keterampilan apa pun untuk ditampilkan saya hampir tidak mendapatkan uang yang dibutuhkan dengan bertarung di ruang bawah tanah berlevel rendah. Setidaknya sampai saya menemukan ruang bawah tanah tersembunyi dengan kesulitan tersulit dalam ruang bawah tanah peringkat D. Pada akhirnya saat aku menerima kematian tibatiba aku menerima kekuatan aneh log pencarian yang hanya bisa kulihat rahasia untuk naik level yang hanya aku yang tahu. Jika saya berlatih sesuai dengan pencarian saya dan monster yang diburu level saya akan naik Berubah dari Hunter terlemah menjadi Hunter S rank terkuat.', '../assets/coverComic/Solev.jpg', 1, 3, 'Approved', NULL, NULL, NULL),
+(2, 12, 'The Siren: Becoming the Villain\'s Family', 'Sol Leesu (설이수 / Seol Yi-soo)', '[\"ODR\"]', 'Manhwa', '[\"Shoujo\", \"Drama\", \"Fantasy\", \"Historical\", \"Romance\"]', 181, 9.60, 'pink', 'End', 0, 0, 1, 'Setelah ibunya yang seorang siren meninggal, Aria menjadi burung yang terkurung dan harus bernyanyi untuk kaisar sampai mati. Di saat dia hampir mati, Lloyd, grand duke iblis datang dan membawa Aria keluar dari kandang burung. Saat itu Aria berpikir... \'Kalau ada kehidupan selanjutnya, aku akan menolongmu.\' Ketika ia membuka mata, Aria kembali pada waktu di mana dia berusia 10 tahun. Saat itu dia berencana untuk melakukan pernikahan kontrak dengan Lloyd demi melindungi dirinya dan Lloyd.', '../assets/coverComic/TheSirenVillain.jpg', 0, 0, 'Approved', NULL, NULL, NULL),
+(3, 13, 'Author of My Destiny', 'Gyeoulip (겨울잎)', '[\"Yeondam\", \"Daon\"]', 'Manhwa', '[\"Shoujo\", \"Fantasy\", \"Historical\"]', 150, 9.40, 'gold', 'End', 0, 1, 1, 'Dalam novel “Kaisar dan Saintess,” pemeran utama pria dan pemeran utama wanita mampu mengalahkan naga dan iblis terkutuk, serta bos terakhir di cerita tersebut dengan cinta mereka yang indah. “…Haha. Aku lebih baik mati sekarang, jadi aku bisa pergi dengan tenang.” Daripada memiliki masa depan yang cemerlang dan dipuji sebagai penyihir jenius, aku hanya ingin masa depan yang aman di mana aku bisa memiliki masa pensiun yang nyaman … Itulah yang kuinginkan, tapi ketika dunia ini berakhir, akulah bos terakhirnya. Tolong, biarkan aku hidup … Namun, “Tunggu, bukankah ini pemeran utama pria, Siegren?” “Kenapa dia ada di sini?” Siegren, pemeran pria heroik yang akan menyelamatkan dunia, sedang sekarat tepat di depan mataku? Pemeran pria yang pikiran dan tubuhnya compang-camping karena berguling-guling di medan perang. “Siegren, aku yakin kau akan memiliki banyak hal untuk dilakukan di masa depan.” “Aku berjanji akan membantumu mencapainya.” Ketika aku melihat luka Siegren, aku membuat janji. Orang ini, yang menderita karena kalimat yang kutulis. Aku berjanji untuk memberinya kebahagiaan, masa depan yang cemerlang, dan kehidupan yang nyaman.', '../assets/coverComic/AuthorofMyOwnDestiny.webp', 1, 3, 'Approved', NULL, NULL, NULL),
+(4, 14, 'Soul Land II', 'Tang Jia San Shao', '[\"Changsha Angel Culture Co., Ltd\", \"Magic Comic\"]', 'Manhua', '[\"Action\", \"Adventure\", \"Cultivation\", \"Xianxia\", \"Romance\"]', 498, 7.60, 'pink', 'End', 0, 0, 1, 'Setelah kejadian di Soul Land pertama, kehidupan di dunia ini memasuki era baru yang penuh dengan tantangan dan kesempatan bagi para jiwa petarung. Tokoh utama melanjutkan perjalanan untuk mengembangkan kekuatan jiwa mereka dengan menghadapi lawan-lawan yang semakin kuat dan misteri yang tersembunyi di balik dunia jiwa. Dalam perjalanannya, mereka menemukan persahabatan sejati dan belajar arti sejati dari kekuatan dan tanggung jawab. Selain itu, konflik antar kerajaan jiwa dan organisasi rahasia memicu pertarungan yang tidak hanya menguji kemampuan bertarung namun juga strategi dan tanggung jawab. Seiring waktu berlalu, para protagonis harus menjaga keseimbangan antara dunia nyata dan dunia jiwa agar tidak runtuh, sambil menghadapi ancaman besar yang mengancam kedamaian seluruh Soul Land.', '../assets/coverComic/SoulLand2.webp', 0, 0, 'Approved', NULL, NULL, NULL),
+(5, 15, 'Shadow Slave', 'Guiltythree', '[\"Aethon Studio\"]', 'Manhwa', '[\"Action\", \"Adventure\", \"Fantasy\", \"Tragedy\"]', 40, 9.30, 'teal', 'New', 0, 1, 0, 'Tumbuh dalam kemiskinan, Sunny tidak pernah mengharapkan hal baik dari kehidupan. Namun, bahkan dia pun tidak menduga akan terpilih oleh Nightmare Spell dan menjadi salah satu dari Awakened. Kelompok elit orang-orang yang diberkahi dengan kekuatan supernatural. Berpindah ke dunia sihir yang hancur, ia mendapati dirinya menghadapi monster-monster mengerikan dan para Awakened lainnya dalam pertempuran maut untuk bertahan hidup. Lebih buruk lagi, kekuatan bayangan yang ia terima ternyata memiliki efek samping kecil dan berpotensi fatal. Tapi itu tidak akan menghentikannya. Terlahir sebagai budak. Ditakdirkan untuk mati. Dia memilih untuk bertahan hidup. Tidak peduli berapa pun harganya', '../assets/coverComic/ShadowSlave.webp', 1, 3, 'Approved', NULL, NULL, NULL),
+(6, 16, 'Dedes', 'Esti Siwi / Egestigi', '[\"Esti Siwi\", \"Egestigi\"]', 'Komik', '[\"Shoujo\", \"Kingdom\", \"Drama\", \"Historical\", \"Transmigration\"]', 131, 8.50, 'red', 'End', 0, 0, 1, 'Isekai yang diangkat dari kisah sejarah Indonesia! Seorang mahasiswi tiba-tiba terbangun di tubuh Dedes, seorang gadis yang kelak akan menjadi ibu bagi para raja di tanah Jawa. Tetapi, semakin lama berada dalam tubuh Dedes, dia menyadari bahwa sejarah yang ada tak sepenuhnya benar.', '../assets/coverComic/Dedes.jpg', 0, 0, 'Approved', NULL, NULL, NULL),
+(7, 17, 'Chainsaw Man', 'Tatsuki Fujimoto', '[\"Fujimoto-gumi\"]', 'Manga', '[\"Action\", \"Comedy\", \"Drama\", \"Horror\", \"Mature\", \"Shounen\", \"Supernatural\"]', 15, 9.80, 'green', 'End', 0, 0, 1, 'Chainsaw Man mengisahkan Denji, seorang pemuda yang hidupnya penuh dengan hutang warisan ayahnya dan berjuang untuk bertahan hidup dengan bekerja sebagai pemburu iblis bersama anjing setan peliharaannya yang juga menjadi gergaji mesin. Suatu hari, setelah dikhianati dan dibunuh, Denji berhasil dihidupkan kembali dengan menyatu bersama anjing setan tersebut sehingga ia menjadi manusia setengah iblis dengan kemampuan unik. Dengan kekuatan barunya, Denji direkrut oleh organisasi pemburu iblis pemerintah yang memiliki tujuan untuk memberantas ancaman iblis lain di masyarakat. Sambil menghadapi berbagai musuh mematikan, Denji juga berusaha memahami kehidupan dan keinginannya untuk memiliki kebahagiaan sederhana di tengah dunia yang kejam dan penuh bahaya ini.', '../assets/coverComic/ChainsawMan.jpg', 0, 0, 'Approved', NULL, NULL, NULL),
+(8, 18, 'Magic Emperor', 'Nightingale', '[\"Night Comic Studio\"]', 'Manhua', '[\"Action\", \"Adventure\", \"Fantasy\", \"Xianxia\"]', 924, 8.60, 'red', 'On-going', 0, 0, 1, 'Karena dia memiliki warisan Ancient Demonic emperor Demonic Emperor Zhuo Yifan menemui nasib sial karena dikhianati dan dibunuh oleh murid kepercayaannya. Setelah terlahir kembali kultivasinya kembali ke nol dan dia terjebak oleh heart demon tidak diberi pilihan selain menjadi pengurus rumah tangga dari satusatunya nona tertua Keluarga Luo Dari menjadi Demonic Emperor menjadi pengurus rumah tangga yang tidak penting bagaimana dia bisa bergaul dengan eart demon eldest miss dan kekuatan apa yang akan dia peroleh untuk memimpin dirinya sendiri dan keluarga yang menurun untuk bangkit kembali ke puncak benua.', '../assets/coverComic/MagicEmperor.JPEG', 0, 0, 'Approved', NULL, NULL, NULL),
+(9, 19, 'Genshin Impact', 'Hoyoverse', '[\"Hoyoverse\"]', 'Comic', '[\"Action\", \"Adventure\", \"Fantasy\", \"Drama\", \"Supernatural\", \"Mystery\"]', 13, 9.80, 'pink', 'On-going', 0, 0, 1, 'Kamu telah tiba di Teyvat, sebuah dunia fantasi di mana tujuh elemen mengalir, berpadu, menari dan beradu. Malapetaka yang melanda 500 tahun lalu kini telah sirna, namun kedamaian masih belum juga terpulihkan di kota angin, Mondstadt. Organisasi Fatui kini berkuasa dan menindas seluruh negara sambil bersembunyi di balik nama perlindungan. Di waktu yang sama kegelapan dari masa lalu telah terjaga, dan menunggu kesempatan untuk membalaskan dendamnya...', '../assets/coverComic/GenshinImpact.JPG', 0, 0, 'Approved', NULL, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -250,6 +280,55 @@ CREATE TABLE `komik_kategori` (
   `id_komik_kategori` int NOT NULL,
   `id_komik` int NOT NULL,
   `id_kategori` int NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `konfigurasi_royalti`
+--
+
+CREATE TABLE `konfigurasi_royalti` (
+  `id` bigint NOT NULL,
+  `rpm` bigint UNSIGNED NOT NULL,
+  `bonus_bookmark` bigint UNSIGNED NOT NULL,
+  `share_pct` tinyint UNSIGNED NOT NULL,
+  `effective_from` date NOT NULL,
+  `created_by` int DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `konfigurasi_royalti`
+--
+
+INSERT INTO `konfigurasi_royalti` (`id`, `rpm`, `bonus_bookmark`, `share_pct`, `effective_from`, `created_by`, `created_at`) VALUES
+(1, 12000, 250, 70, '1970-01-01', NULL, '2026-12-23 09:15:49');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `manajemen_analisis`
+--
+
+CREATE TABLE `manajemen_analisis` (
+  `id_analisis` int NOT NULL,
+  `tanggal` date NOT NULL,
+  `total_pengguna` int NOT NULL DEFAULT '0',
+  `total_komik` int NOT NULL DEFAULT '0',
+  `pembaca_aktif` int NOT NULL DEFAULT '0',
+  `total_pembacaan` int NOT NULL DEFAULT '0',
+  `rating_rata_rata` decimal(3,2) NOT NULL DEFAULT '0.00',
+  `rating_1` int NOT NULL DEFAULT '0',
+  `rating_2` int NOT NULL DEFAULT '0',
+  `rating_3` int NOT NULL DEFAULT '0',
+  `rating_4` int NOT NULL DEFAULT '0',
+  `rating_5` int NOT NULL DEFAULT '0',
+  `transaksi_berhasil` int NOT NULL DEFAULT '0',
+  `transaksi_menunggu` int NOT NULL DEFAULT '0',
+  `transaksi_gagal` int NOT NULL DEFAULT '0',
+  `pendapatan` decimal(14,2) NOT NULL DEFAULT '0.00',
+  `dibuat_pada` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -322,6 +401,25 @@ CREATE TABLE `profil` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `rekomendasi_komik`
+--
+
+CREATE TABLE `rekomendasi_komik` (
+  `id_rekomendasi` int NOT NULL,
+  `id_pengguna` int DEFAULT NULL,
+  `id_komik` int NOT NULL,
+  `id_komik_sumber` int DEFAULT NULL,
+  `mode_rekomendasi` enum('personalized','popular','hybrid','similar') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'popular',
+  `skor_kecocokan` decimal(4,3) NOT NULL DEFAULT '0.000',
+  `alasan` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `urutan` int NOT NULL DEFAULT '1',
+  `diklik_pada` datetime DEFAULT NULL,
+  `dibuat_pada` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `transaksi`
 --
 
@@ -337,44 +435,22 @@ CREATE TABLE `transaksi` (
   `verified_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- --------------------------------------------------------
-
---
--- Table structure for table `konfigurasi_royalti`
---
-
-CREATE TABLE `konfigurasi_royalti` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `rpm` bigint UNSIGNED NOT NULL,
-  `bonus_bookmark` bigint UNSIGNED NOT NULL,
-  `share_pct` tinyint UNSIGNED NOT NULL,
-  `effective_from` date NOT NULL,
-  `created_by` int DEFAULT NULL,
-  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  KEY `idx_konfigurasi_royalti_effective` (`effective_from`, `id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-INSERT INTO `konfigurasi_royalti`
-  (`rpm`, `bonus_bookmark`, `share_pct`, `effective_from`, `created_by`)
-VALUES (12000, 250, 70, '1970-01-01', NULL);
-
 --
 -- Dumping data for table `transaksi`
 --
 
-INSERT INTO `transaksi` (`id_transaksi`, `id_pengguna`, `metode_pembayaran`, `status_pembayaran`, `jumlah_bayar`, `tanggal_transaksi`) VALUES
-(1, 1, 'QRIS', 'Berhasil', 25000.00, '2026-01-05 10:15:00'),
-(2, 4, 'Transfer Bank', 'Berhasil', 50000.00, '2026-01-06 11:20:00'),
-(3, 7, 'E-Wallet', 'Berhasil', 25000.00, '2026-01-07 12:25:00'),
-(4, 8, 'Kartu Debit', 'Berhasil', 75000.00, '2026-01-08 13:30:00'),
-(5, 9, 'QRIS', 'Menunggu', 25000.00, '2026-01-09 14:35:00'),
-(6, 10, 'E-Wallet', 'Berhasil', 50000.00, '2026-01-10 15:40:00'),
-(7, 2, 'Transfer Bank', 'Berhasil', 100000.00, '2026-01-11 16:45:00'),
-(8, 3, 'QRIS', 'Gagal', 25000.00, '2026-01-12 17:50:00'),
-(9, 4, 'E-Wallet', 'Berhasil', 50000.00, '2026-01-13 18:55:00'),
-(10, 7, 'Kartu Debit', 'Berhasil', 75000.00, '2026-01-14 19:10:00'),
-(11, 1, 'QRIS', 'Menunggu', 30000.00, '2026-11-11 07:37:37');
+INSERT INTO `transaksi` (`id_transaksi`, `id_pengguna`, `metode_pembayaran`, `status_pembayaran`, `jumlah_bayar`, `tanggal_transaksi`, `admin_note`, `verified_by`, `verified_at`) VALUES
+(1, 1, 'QRIS', 'Berhasil', 25000.00, '2026-01-05 10:15:00', NULL, NULL, NULL),
+(2, 4, 'Transfer Bank', 'Berhasil', 50000.00, '2026-01-06 11:20:00', NULL, NULL, NULL),
+(3, 7, 'E-Wallet', 'Berhasil', 25000.00, '2026-01-07 12:25:00', NULL, NULL, NULL),
+(4, 8, 'Kartu Debit', 'Berhasil', 75000.00, '2026-01-08 13:30:00', NULL, NULL, NULL),
+(5, 9, 'QRIS', 'Menunggu', 25000.00, '2026-01-09 14:35:00', NULL, NULL, NULL),
+(6, 10, 'E-Wallet', 'Berhasil', 50000.00, '2026-01-10 15:40:00', NULL, NULL, NULL),
+(7, 2, 'Transfer Bank', 'Berhasil', 100000.00, '2026-01-11 16:45:00', NULL, NULL, NULL),
+(8, 3, 'QRIS', 'Gagal', 25000.00, '2026-01-12 17:50:00', NULL, NULL, NULL),
+(9, 4, 'E-Wallet', 'Berhasil', 50000.00, '2026-01-13 18:55:00', NULL, NULL, NULL),
+(10, 7, 'Kartu Debit', 'Berhasil', 75000.00, '2026-01-14 19:10:00', NULL, NULL, NULL),
+(11, 1, 'QRIS', 'Menunggu', 30000.00, '2026-11-11 07:37:37', NULL, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -430,6 +506,13 @@ ALTER TABLE `histori_baca`
   ADD KEY `fk_histori_episode` (`id_bab`);
 
 --
+-- Indexes for table `iklan_banner`
+--
+ALTER TABLE `iklan_banner`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_iklan_banner_active` (`is_active`,`sort_order`,`id`);
+
+--
 -- Indexes for table `kategori`
 --
 ALTER TABLE `kategori`
@@ -460,6 +543,20 @@ ALTER TABLE `komik_kategori`
   ADD KEY `fk_kk_kategori` (`id_kategori`);
 
 --
+-- Indexes for table `konfigurasi_royalti`
+--
+ALTER TABLE `konfigurasi_royalti`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_konfigurasi_royalti_effective` (`effective_from`,`id`);
+
+--
+-- Indexes for table `manajemen_analisis`
+--
+ALTER TABLE `manajemen_analisis`
+  ADD PRIMARY KEY (`id_analisis`),
+  ADD UNIQUE KEY `uq_analisis_tanggal` (`tanggal`);
+
+--
 -- Indexes for table `pengajuan_kreator`
 --
 ALTER TABLE `pengajuan_kreator`
@@ -480,6 +577,15 @@ ALTER TABLE `pengguna`
 ALTER TABLE `profil`
   ADD PRIMARY KEY (`id`),
   ADD KEY `fk_profil_pengguna` (`id_user`);
+
+--
+-- Indexes for table `rekomendasi_komik`
+--
+ALTER TABLE `rekomendasi_komik`
+  ADD PRIMARY KEY (`id_rekomendasi`),
+  ADD KEY `idx_rekomendasi_pengguna` (`id_pengguna`,`dibuat_pada`),
+  ADD KEY `idx_rekomendasi_komik` (`id_komik`),
+  ADD KEY `idx_rekomendasi_sumber` (`id_komik_sumber`);
 
 --
 -- Indexes for table `transaksi`
@@ -531,6 +637,12 @@ ALTER TABLE `histori_baca`
   MODIFY `id_histori` int NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT for table `iklan_banner`
+--
+ALTER TABLE `iklan_banner`
+  MODIFY `id` bigint NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+
+--
 -- AUTO_INCREMENT for table `kategori`
 --
 ALTER TABLE `kategori`
@@ -555,6 +667,18 @@ ALTER TABLE `komik_kategori`
   MODIFY `id_komik_kategori` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
 
 --
+-- AUTO_INCREMENT for table `konfigurasi_royalti`
+--
+ALTER TABLE `konfigurasi_royalti`
+  MODIFY `id` bigint NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+
+--
+-- AUTO_INCREMENT for table `manajemen_analisis`
+--
+ALTER TABLE `manajemen_analisis`
+  MODIFY `id_analisis` int NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `pengajuan_kreator`
 --
 ALTER TABLE `pengajuan_kreator`
@@ -571,6 +695,12 @@ ALTER TABLE `pengguna`
 --
 ALTER TABLE `profil`
   MODIFY `id` int NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `rekomendasi_komik`
+--
+ALTER TABLE `rekomendasi_komik`
+  MODIFY `id_rekomendasi` int NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `transaksi`
@@ -647,41 +777,18 @@ ALTER TABLE `profil`
   ADD CONSTRAINT `fk_profil_pengguna` FOREIGN KEY (`id_user`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 --
+-- Constraints for table `rekomendasi_komik`
+--
+ALTER TABLE `rekomendasi_komik`
+  ADD CONSTRAINT `fk_rekomendasi_komik` FOREIGN KEY (`id_komik`) REFERENCES `komik` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_rekomendasi_pengguna` FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_rekomendasi_sumber` FOREIGN KEY (`id_komik_sumber`) REFERENCES `komik` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+--
 -- Constraints for table `transaksi`
 --
 ALTER TABLE `transaksi`
   ADD CONSTRAINT `fk_transaksi_pengguna` FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- --------------------------------------------------------
-
---
--- Table structure for table `iklan_banner`
---
-
-CREATE TABLE `iklan_banner` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `badge_text` varchar(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'IKLAN COMICID',
-  `title` varchar(180) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `description` varchar(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
-  `cta_text` varchar(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Aktifkan Premium',
-  `target_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'premium.html',
-  `image_url` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
-  `slots` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'home,detail,reader',
-  `accent_theme` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'gold',
-  `is_active` tinyint(1) NOT NULL DEFAULT '1',
-  `sort_order` int NOT NULL DEFAULT '1',
-  `clicks` bigint unsigned NOT NULL DEFAULT '0',
-  `impressions` bigint unsigned NOT NULL DEFAULT '0',
-  `created_by` int DEFAULT NULL,
-  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  KEY `idx_iklan_banner_active` (`is_active`,`sort_order`,`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-INSERT INTO `iklan_banner` (`id`, `badge_text`, `title`, `description`, `cta_text`, `target_url`, `image_url`, `slots`, `accent_theme`, `is_active`, `sort_order`) VALUES
-(1, 'IKLAN COMICID PREMIUM', 'Baca Tanpa Iklan & Buka Semua Chapter Eksklusif', 'Aktifkan keanggotaan Premium untuk menyembunyikan seluruh banner iklan dan mengakses chapter terkunci tanpa batas.', 'Aktifkan Premium', 'premium.html', '../assets/ads/banner-premium.svg', 'home,detail,reader', 'gold', 1, 1),
-(2, 'SPONSOR FESTIVAL KREATOR', 'Dukung Karya Kreator Lokal & Jelajahi Seri Terbaru', 'Temukan komik original pilihan setiap minggu di ComicID dan ikuti perkembangan chapter favoritmu.', 'Jelajahi Trending', 'trending.html', '../assets/ads/banner-festival.svg', 'home,detail', 'violet', 1, 2);
 
 --
 -- Constraints for table `upgrade_kreator`
