@@ -3017,3 +3017,220 @@ func (c *PengajuanKreatorController) GetAllUpgradeKreator() ([]UpgradeKreatorDTO
 	LogStatus("PengajuanKreatorController", "GetAllUpgradeKreator", "SUCCESS", "Berhasil mengambil %d riwayat upgrade kreator", len(list))
 	return list, nil
 }
+
+type RekomendasiController struct{}
+
+func NewRekomendasiController() *RekomendasiController {
+	return &RekomendasiController{}
+}
+
+func (c *RekomendasiController) loadKomikCategoriesMap(conn *sql.DB) map[int][]string {
+	catMap := make(map[int][]string)
+	rows, err := conn.Query(`
+		SELECT kk.id_komik, kat.nama_kategori
+		FROM komik_kategori kk
+		JOIN kategori kat ON kat.id_kategori = kk.id_kategori
+		ORDER BY kat.nama_kategori ASC`)
+	if err != nil {
+		return catMap
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var komikID int
+		var katName string
+		if err := rows.Scan(&komikID, &katName); err == nil {
+			catMap[komikID] = append(catMap[komikID], katName)
+		}
+	}
+	return catMap
+}
+
+func (c *RekomendasiController) GetPersonalRecommendations(userID, limit int) ([]RekomendasiKomikDTO, string, error) {
+	if limit <= 0 || limit > 20 {
+		limit = 8
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("RekomendasiController", "GetPersonalRecommendations", "FAILED", "Koneksi database gagal untuk User ID %d: %v", userID, err)
+		return nil, "popular", err
+	}
+
+	hasSignals := false
+	if userID > 0 {
+		var sigCount int
+		_ = conn.QueryRow(`
+			SELECT (
+				(SELECT COUNT(*) FROM histori_baca WHERE id_pengguna = ?) +
+				(SELECT COUNT(*) FROM bookmark WHERE id_pengguna = ?)
+			)`, userID, userID).Scan(&sigCount)
+		hasSignals = sigCount > 0
+	}
+
+	query := komikSelectCols + `
+		WHERE COALESCE(k.verification_status, 'Approved') = 'Approved'
+		AND (? <= 0 OR k.id NOT IN (
+			SELECT rb.id_komik FROM histori_baca hb
+			JOIN bab rb ON rb.id_bab = hb.id_bab WHERE hb.id_pengguna = ?
+		))
+		ORDER BY
+		CASE WHEN ? > 0 THEN (
+			SELECT COUNT(*) FROM komik_kategori target
+			WHERE target.id_komik = k.id AND target.id_kategori IN (
+				SELECT source.id_kategori
+				FROM histori_baca hb
+				JOIN bab read_bab ON read_bab.id_bab = hb.id_bab
+				JOIN komik_kategori source ON source.id_komik = read_bab.id_komik
+				WHERE hb.id_pengguna = ?
+				UNION
+				SELECT bm_kat.id_kategori
+				FROM bookmark bm
+				JOIN komik_kategori bm_kat ON bm_kat.id_komik = bm.id_komik
+				WHERE bm.id_pengguna = ?
+			)
+		) ELSE 0 END DESC,
+		k.rating DESC,
+		(SELECT COUNT(*) FROM comic_views cv WHERE cv.id_comic = k.id) DESC,
+		k.id DESC
+		LIMIT ?`
+
+	rows, err := conn.Query(query, userID, userID, userID, userID, userID, limit)
+	if err != nil {
+		LogStatus("RekomendasiController", "GetPersonalRecommendations", "FAILED", "Gagal query rekomendasi User ID %d: %v", userID, err)
+		return nil, "popular", err
+	}
+	defer rows.Close()
+
+	catMap := c.loadKomikCategoriesMap(conn)
+	items := make([]RekomendasiKomikDTO, 0)
+	for rows.Next() {
+		k, err := scanKomikDTO(rows)
+		if err != nil {
+			LogStatus("RekomendasiController", "GetPersonalRecommendations", "FAILED", "Gagal scan rekomendasi User ID %d: %v", userID, err)
+			return nil, "popular", err
+		}
+		if cats, ok := catMap[k.IdKomik]; ok && len(cats) > 0 {
+			k.Categories = cats
+		} else if len(k.Genre) > 0 {
+			k.Categories = k.Genre
+		}
+
+		score := 0.72 + (k.RatingRataRata/5.0)*0.22
+		if score > 0.99 {
+			score = 0.99
+		}
+		reason := "Komik populer berating tinggi"
+		if hasSignals {
+			reason = "Cocok dengan riwayat baca & bookmark kamu"
+			score = 0.78 + (k.RatingRataRata/5.0)*0.20
+			if score > 0.99 {
+				score = 0.99
+			}
+		}
+
+		items = append(items, RekomendasiKomikDTO{
+			KomikDTO:   k,
+			MatchScore: score,
+			Reason:     reason,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		LogStatus("RekomendasiController", "GetPersonalRecommendations", "FAILED", "Error baris rekomendasi User ID %d: %v", userID, err)
+		return nil, "popular", err
+	}
+
+	mode := "popular"
+	if hasSignals {
+		mode = "personalized"
+	}
+	LogStatus("RekomendasiController", "GetPersonalRecommendations", "SUCCESS", "Berhasil mengambil %d rekomendasi komik untuk User ID %d (mode: %s)", len(items), userID, mode)
+	return items, mode, nil
+}
+
+func (c *RekomendasiController) GetSimilarComics(comicID, limit int) ([]RekomendasiKomikDTO, error) {
+	if comicID <= 0 {
+		LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "ID komik tidak valid: %d", comicID)
+		return nil, errors.New("ID komik tidak valid")
+	}
+	if limit <= 0 || limit > 20 {
+		limit = 6
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "Koneksi database gagal untuk Komik ID %d: %v", comicID, err)
+		return nil, err
+	}
+
+	var targetCategory string
+	var targetCreator int
+	err = conn.QueryRow("SELECT COALESCE(category, ''), creatorID FROM komik WHERE id = ? LIMIT 1", comicID).Scan(&targetCategory, &targetCreator)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "Komik sumber ID %d tidak ditemukan", comicID)
+			return nil, errors.New("Komik tidak ditemukan")
+		}
+		LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "Gagal membaca komik sumber ID %d: %v", comicID, err)
+		return nil, err
+	}
+
+	query := komikSelectCols + `
+		WHERE COALESCE(k.verification_status, 'Approved') = 'Approved'
+		AND k.id != ?
+		ORDER BY
+		(
+			SELECT COUNT(*) FROM komik_kategori kk
+			WHERE kk.id_komik = k.id AND kk.id_kategori IN (
+				SELECT id_kategori FROM komik_kategori WHERE id_komik = ?
+			)
+		) DESC,
+		CASE WHEN LOWER(COALESCE(k.category, '')) = LOWER(?) THEN 1 ELSE 0 END DESC,
+		CASE WHEN k.creatorID = ? THEN 1 ELSE 0 END DESC,
+		k.rating DESC,
+		k.id DESC
+		LIMIT ?`
+
+	rows, err := conn.Query(query, comicID, comicID, targetCategory, targetCreator, limit)
+	if err != nil {
+		LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "Gagal query komik serupa untuk Komik ID %d: %v", comicID, err)
+		return nil, err
+	}
+	defer rows.Close()
+
+	catMap := c.loadKomikCategoriesMap(conn)
+	items := make([]RekomendasiKomikDTO, 0)
+	for rows.Next() {
+		k, err := scanKomikDTO(rows)
+		if err != nil {
+			LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "Gagal scan komik serupa untuk Komik ID %d: %v", comicID, err)
+			return nil, err
+		}
+		if cats, ok := catMap[k.IdKomik]; ok && len(cats) > 0 {
+			k.Categories = cats
+		} else if len(k.Genre) > 0 {
+			k.Categories = k.Genre
+		}
+
+		score := 0.74 + (k.RatingRataRata/5.0)*0.22
+		if score > 0.99 {
+			score = 0.99
+		}
+		reason := "Rekomendasi komik serupa dengan rating tinggi"
+		if strings.EqualFold(k.Category, targetCategory) {
+			reason = fmt.Sprintf("Kategori %s & genre serupa", k.Category)
+		}
+
+		items = append(items, RekomendasiKomikDTO{
+			KomikDTO:   k,
+			MatchScore: score,
+			Reason:     reason,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "Error baris komik serupa untuk Komik ID %d: %v", comicID, err)
+		return nil, err
+	}
+
+	LogStatus("RekomendasiController", "GetSimilarComics", "SUCCESS", "Berhasil mengambil %d rekomendasi serupa untuk Komik ID %d", len(items), comicID)
+	return items, nil
+}

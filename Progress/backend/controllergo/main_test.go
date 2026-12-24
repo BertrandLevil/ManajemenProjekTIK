@@ -1031,6 +1031,21 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusServiceUnavailable || rec.Code == http.StatusInternalServerError, "rekomendasi komik")
 	})
 
+	tracker.Run("controller rekomendasi menolak pencarian komik serupa dengan id komik tidak valid", func(a *AssertionTracker) {
+		ctrl := NewRekomendasiController()
+		items, err := ctrl.GetSimilarComics(0, 4)
+		a.Assert(items == nil, "hasil harus nil jika id komik <= 0")
+		a.Assert(err != nil, "harus mengembalikan error jika id komik <= 0")
+	})
+
+	tracker.Run("endpoint rekomendasi menyajikan daftar komik serupa berdasarkan comic_id", func(a *AssertionTracker) {
+		ctrl := NewRekomendasiController()
+		req := httptest.NewRequest(http.MethodGet, "/api/recommendations?comic_id=1&limit=4", nil)
+		rec := httptest.NewRecorder()
+		ctrl.Handler()(rec, req)
+		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "rekomendasi komik serupa")
+	})
+
 	// ==========================================
 	// 11. UPLOAD CONTROLLER & HEALTH CHECK
 	// ==========================================

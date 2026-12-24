@@ -140,3 +140,9 @@ type ComicViewDTO struct {
 	IdPengguna *int   `json:"user_id,omitempty"`
 	ViewedAt   string `json:"viewed_at"`
 }
+
+type RekomendasiKomikDTO struct {
+	KomikDTO
+	MatchScore float64 `json:"match_score"`
+	Reason     string  `json:"reason"`
+}

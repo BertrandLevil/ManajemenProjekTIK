@@ -103,10 +103,9 @@ func (c *AnalisisController) Handler() http.HandlerFunc {
 	}
 }
 
-// RecommendationsHttpHandler returns comics sharing categories with the
-// reader's reading history. If no reading history exists, it falls back to
-// the highest-rated comics. Already-read comics are excluded.
-func RecommendationsHttpHandler() http.HandlerFunc {
+// Handler returns comics sharing categories with the reader's reading history
+// or bookmarks, or similar comics when comic_id is specified.
+func (c *RekomendasiController) Handler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		setCORSHeaders(w)
 		if r.Method == http.MethodOptions {
@@ -118,66 +117,43 @@ func RecommendationsHttpHandler() http.HandlerFunc {
 			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 			return
 		}
+
+		comicID, _ := strconv.Atoi(r.URL.Query().Get("comic_id"))
 		userID, _ := strconv.Atoi(r.URL.Query().Get("user_id"))
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		if limit <= 0 || limit > 20 {
-			limit = 8
-		}
-		conn, err := GetConnection()
-		if err != nil {
-			LogStatus("RekomendasiController", "GetRecommendations", "ERROR", "Koneksi database gagal: %v", err)
-			sendJSONError(w, http.StatusServiceUnavailable, "Koneksi database gagal.")
+
+		if comicID > 0 {
+			items, err := c.GetSimilarComics(comicID, limit)
+			if err != nil {
+				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			sendJSON(w, http.StatusOK, map[string]interface{}{
+				"success":         true,
+				"mode":            "similar",
+				"source_comic_id": comicID,
+				"total":           len(items),
+				"data":            items,
+			})
 			return
 		}
 
-		query := `SELECT k.id, k.creatorID, COALESCE(u.username, ''),
-			k.title, COALESCE(k.description, ''), COALESCE(CAST(k.studio AS CHAR), '-'),
-			k.rating, (SELECT COUNT(*) FROM bab b WHERE b.id_komik=k.id) AS total_bab
-			FROM komik k LEFT JOIN pengguna u ON u.id_pengguna=k.creatorID
-			WHERE COALESCE(k.verification_status, 'Approved') = 'Approved'
-			AND (? <= 0 OR k.id NOT IN (
-				SELECT rb.id_komik FROM histori_baca hb
-				JOIN bab rb ON rb.id_bab=hb.id_bab WHERE hb.id_pengguna=?
-			))
-			ORDER BY
-			CASE WHEN ? > 0 THEN (
-				SELECT COUNT(*) FROM komik_kategori target
-				WHERE target.id_komik=k.id AND target.id_kategori IN (
-					SELECT source.id_kategori
-					FROM histori_baca hb
-					JOIN bab read_bab ON read_bab.id_bab=hb.id_bab
-					JOIN komik_kategori source ON source.id_komik=read_bab.id_komik
-					WHERE hb.id_pengguna=?
-				)
-			) ELSE 0 END DESC,
-			k.rating DESC, k.id DESC
-			LIMIT ?`
-		rows, err := conn.Query(query, userID, userID, userID, userID, limit)
+		items, mode, err := c.GetPersonalRecommendations(userID, limit)
 		if err != nil {
-			LogStatus("RekomendasiController", "GetRecommendations", "ERROR", "Gagal query rekomendasi User ID %d: %v", userID, err)
-			sendJSONError(w, http.StatusInternalServerError, "Gagal mengambil rekomendasi komik.")
+			sendJSONError(w, http.StatusServiceUnavailable, "Gagal mengambil rekomendasi komik: "+err.Error())
 			return
 		}
-		defer rows.Close()
-		items := make([]KomikDTO, 0)
-		for rows.Next() {
-			var item KomikDTO
-			if err := rows.Scan(&item.IdKomik, &item.IdKreator, &item.NamaKreator, &item.NamaKomik, &item.Deskripsi, &item.NamaStudio, &item.RatingRataRata, &item.TotalChapters); err != nil {
-				LogStatus("RekomendasiController", "GetRecommendations", "ERROR", "Gagal scan rekomendasi User ID %d: %v", userID, err)
-				sendJSONError(w, http.StatusInternalServerError, "Gagal membaca rekomendasi komik.")
-				return
-			}
-			item.Categories = []string{}
-			items = append(items, item)
-		}
-		if err := rows.Err(); err != nil {
-			LogStatus("RekomendasiController", "GetRecommendations", "ERROR", "Error baris rekomendasi User ID %d: %v", userID, err)
-			sendJSONError(w, http.StatusInternalServerError, "Gagal membaca rekomendasi komik.")
-			return
-		}
-		LogStatus("RekomendasiController", "GetRecommendations", "SUCCESS", "Berhasil mengambil %d rekomendasi komik untuk User ID %d", len(items), userID)
-		sendJSON(w, http.StatusOK, map[string]interface{}{"success": true, "total": len(items), "data": items})
+		sendJSON(w, http.StatusOK, map[string]interface{}{
+			"success": true,
+			"mode":    mode,
+			"total":   len(items),
+			"data":    items,
+		})
 	}
+}
+
+func RecommendationsHttpHandler() http.HandlerFunc {
+	return NewRekomendasiController().Handler()
 }
 
 // LogoutHttpHandler completes the API side of the current frontend's

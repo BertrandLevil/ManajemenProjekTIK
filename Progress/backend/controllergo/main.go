@@ -51,6 +51,7 @@ func main() {
 	profilCtrl := NewProfilController()
 	viewsCtrl := NewComicViewsController()
 	pengajuanCtrl := NewPengajuanKreatorController()
+	rekomendasiCtrl := NewRekomendasiController()
 
 	frontendDir := resolveFrontendDir()
 	mux := http.NewServeMux()
@@ -76,7 +77,7 @@ func main() {
 	mux.HandleFunc("/api/health", HealthHttpHandler())
 	mux.HandleFunc("/api/logout", userCtrl.LogoutHandler())
 	mux.HandleFunc("/api/admin/analysis", analysisCtrl.Handler())
-	mux.HandleFunc("/api/recommendations", RecommendationsHttpHandler())
+	mux.HandleFunc("/api/recommendations", rekomendasiCtrl.Handler())
 
 	mux.HandleFunc("/api/user/profile", UserProfileHttpHandler(userCtrl))
 	mux.HandleFunc("/api/user/avatar", ProfileAvatarHttpHandler(profilCtrl))
