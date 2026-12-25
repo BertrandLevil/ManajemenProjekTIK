@@ -63,6 +63,7 @@ export function mapApiComicToLocal(item, fallback = {}) {
         rating: Number(item.rating ?? item.rating_rata_rata ?? fallback.rating ?? 0),
         color: item.color || fallback.color || "purple",
         status: item.status || fallback.status || "On-going",
+        isActive: typeof item.is_active === "boolean" ? item.is_active : (fallback.isActive !== false),
         isTrending: typeof item.is_trending === "boolean" ? item.is_trending : Boolean(fallback.isTrending),
         isPopular: typeof item.is_popular === "boolean" ? item.is_popular : Boolean(fallback.isPopular),
         isPremium: typeof item.is_premium === "boolean" ? item.is_premium : Boolean(fallback.isPremium),

@@ -569,7 +569,7 @@ func NewBabController() *BabController {
 	return &BabController{}
 }
 
-func (c *BabController) GetBabByKomik(idKomik int) ([]BabDTO, error) {
+func (c *BabController) GetBabByKomik(idKomik, creatorId int) ([]BabDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BabController", "GetBabByKomik", "ERROR", "Koneksi database gagal untuk komik ID %d: %v", idKomik, err)
@@ -585,9 +585,10 @@ func (c *BabController) GetBabByKomik(idKomik int) ([]BabDTO, error) {
               FROM bab b
               LEFT JOIN komik k ON b.id_komik = k.id
               WHERE b.id_komik = ?
+                AND (COALESCE(k.is_active, 1) = 1 OR k.creatorID = ?)
               ORDER BY b.nomor_bab ASC`
 
-	rows, err := conn.Query(query, idKomik)
+	rows, err := conn.Query(query, idKomik, creatorId)
 	if err != nil {
 		LogStatus("BabController", "GetBabByKomik", "ERROR", "Gagal query bab komik ID %d: %v", idKomik, err)
 		return nil, err
@@ -637,7 +638,8 @@ func (c *BabController) GetBabDetail(idBab int) (*BabDTO, error) {
                 COALESCE(k.title, '')
               FROM bab b
               LEFT JOIN komik k ON b.id_komik = k.id
-              WHERE b.id_bab = ?`
+              WHERE b.id_bab = ?
+                AND COALESCE(k.is_active, 1) = 1`
 
 	var b BabDTO
 
@@ -664,6 +666,7 @@ func (c *BabController) GetBabDetail(idBab int) (*BabDTO, error) {
 type ChapterAccessResult struct {
 	Allowed       bool
 	PremiumLocked bool
+	Inactive      bool
 	ComicId       int
 	ChapterNumber int
 	FreeChapters  int
@@ -686,14 +689,15 @@ func (c *BabController) CheckChapterAccess(idBab, userId int) (ChapterAccessResu
 		isKomikPrem  int
 		freeChapters int
 		nomorBab     int
+		isActive     int
 	)
 	err = conn.QueryRow(
-		`SELECT k.id, k.creatorID, COALESCE(k.is_premium, 0), COALESCE(k.free_chapters, 0), b.nomor_bab
+		`SELECT k.id, k.creatorID, COALESCE(k.is_premium, 0), COALESCE(k.free_chapters, 0), b.nomor_bab, COALESCE(k.is_active, 1)
 		 FROM bab b
 		 JOIN komik k ON b.id_komik = k.id
 		 WHERE b.id_bab = ?`,
 		idBab,
-	).Scan(&comicId, &creatorId, &isKomikPrem, &freeChapters, &nomorBab)
+	).Scan(&comicId, &creatorId, &isKomikPrem, &freeChapters, &nomorBab, &isActive)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
@@ -707,6 +711,11 @@ func (c *BabController) CheckChapterAccess(idBab, userId int) (ChapterAccessResu
 	result.ComicId = comicId
 	result.ChapterNumber = nomorBab
 	result.FreeChapters = freeChapters
+	if isActive != 1 {
+		result.Allowed = false
+		result.Inactive = true
+		return result, nil
+	}
 
 	if isKomikPrem != 1 || nomorBab <= freeChapters {
 		return result, nil
@@ -900,6 +909,7 @@ const komikSelectCols = `SELECT k.id, k.creatorID, COALESCE(u.username, '') AS n
                  COALESCE(NULLIF(k.color, ''), '#8b5cf6') AS color,
                  COALESCE(NULLIF(k.status, ''), 'On-going') AS status,
                  COALESCE(k.cover, '') AS cover,
+                 COALESCE(k.is_active, 1) AS is_active,
                  COALESCE(k.isTrending, 0) AS is_trending,
                  COALESCE(k.isPopular, 0) AS is_popular,
                  COALESCE(k.is_premium, 0) AS is_premium,
@@ -923,6 +933,7 @@ func scanKomikDTO(scanner interface {
 		genreJSON    string
 		isTrending   int
 		isPopular    int
+		isActive     int
 		isPremium    int
 		freeChapters int
 		verifiedBy   sql.NullInt64
@@ -931,7 +942,7 @@ func scanKomikDTO(scanner interface {
 		&k.IdKomik, &k.IdKreator, &k.NamaKreator,
 		&k.NamaKomik, &k.Author, &k.Deskripsi, &k.NamaStudio,
 		&k.Category, &genreJSON, &k.Color, &k.Status, &k.Cover,
-		&isTrending, &isPopular, &isPremium, &freeChapters, &k.RatingRataRata, &k.TotalChapters,
+		&isActive, &isTrending, &isPopular, &isPremium, &freeChapters, &k.RatingRataRata, &k.TotalChapters,
 		&k.VerificationStatus, &k.VerificationNote, &verifiedBy, &k.VerifiedByName, &k.VerifiedAt,
 	)
 	if err != nil {
@@ -940,6 +951,7 @@ func scanKomikDTO(scanner interface {
 	k.Genre = parseStringArrayJSON(genreJSON)
 	k.IsTrending = isTrending == 1
 	k.IsPopular = isPopular == 1
+	k.IsActive = isActive == 1
 	k.IsPremium = isPremium == 1
 	if freeChapters < 0 {
 		freeChapters = 0
@@ -985,6 +997,8 @@ func (c *KomikController) GetAllKomikFiltered(search, kategori, sortBy, verifica
 	if creatorId > 0 {
 		sqlQuery += "AND k.creatorID = ? "
 		params = append(params, creatorId)
+	} else {
+		sqlQuery += "AND COALESCE(k.is_active, 1) = 1 "
 	}
 
 	if vs := strings.TrimSpace(verificationStatus); vs != "" && !strings.EqualFold(vs, "all") {
@@ -1291,6 +1305,50 @@ func (c *KomikController) DeleteKomik(id int) (bool, error) {
 	}
 	LogStatus("KomikController", "DeleteKomik", "NOT_FOUND", "Komik ID %d tidak ditemukan untuk dihapus", id)
 	return false, nil
+}
+
+func (c *KomikController) SetKomikActiveStatus(idKomik, idKreator int, isActive bool) (bool, error) {
+	if idKomik <= 0 || idKreator <= 0 {
+		return false, errors.New("ID komik dan kreator wajib diisi.")
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("KomikController", "SetKomikActiveStatus", "ERROR", "Koneksi database gagal: %v", err)
+		return false, err
+	}
+
+	activeValue := 0
+	statusLabel := "dinonaktifkan"
+	if isActive {
+		activeValue = 1
+		statusLabel = "diaktifkan"
+	}
+	res, err := conn.Exec(
+		"UPDATE komik SET is_active = ? WHERE id = ? AND creatorID = ?",
+		activeValue, idKomik, idKreator,
+	)
+	if err != nil {
+		LogStatus("KomikController", "SetKomikActiveStatus", "ERROR", "Gagal mengubah status komik ID %d: %v", idKomik, err)
+		return false, err
+	}
+
+	affected, err := res.RowsAffected()
+	if err != nil {
+		LogStatus("KomikController", "SetKomikActiveStatus", "ERROR", "Gagal membaca hasil perubahan status komik ID %d: %v", idKomik, err)
+		return false, err
+	}
+	if affected > 0 {
+		LogStatus("KomikController", "SetKomikActiveStatus", "SUCCESS", "Komik ID %d berhasil %s oleh kreator ID %d", idKomik, statusLabel, idKreator)
+		return true, nil
+	}
+
+	var exists int
+	if err := conn.QueryRow("SELECT COUNT(*) FROM komik WHERE id = ? AND creatorID = ?", idKomik, idKreator).Scan(&exists); err != nil {
+		LogStatus("KomikController", "SetKomikActiveStatus", "ERROR", "Gagal memeriksa kepemilikan komik ID %d: %v", idKomik, err)
+		return false, err
+	}
+	return exists > 0, nil
 }
 
 var (
@@ -1646,7 +1704,7 @@ func (c *BookmarkHistoriController) GetBookmarks(userId int) ([]BookmarkDTO, err
 	}
 
 	query := `SELECT b.id_bookmark, b.id_pengguna, b.id_komik, COALESCE(k.title, ''),
-              COALESCE(CAST(k.studio AS CHAR), '-'), k.rating, b.tanggal_ditambahkan
+              COALESCE(CAST(k.studio AS CHAR), '-'), COALESCE(k.rating, 0), COALESCE(k.is_active, 1), b.tanggal_ditambahkan
               FROM bookmark b
               LEFT JOIN komik k ON b.id_komik = k.id
               WHERE b.id_pengguna = ?
@@ -1662,10 +1720,12 @@ func (c *BookmarkHistoriController) GetBookmarks(userId int) ([]BookmarkDTO, err
 	list := make([]BookmarkDTO, 0)
 	for rows.Next() {
 		var b BookmarkDTO
-		if err := rows.Scan(&b.IdBookmark, &b.IdPengguna, &b.IdKomik, &b.NamaKomik, &b.NamaStudio, &b.RatingRataRata, &b.TanggalDitambahkan); err != nil {
+		var isActive int
+		if err := rows.Scan(&b.IdBookmark, &b.IdPengguna, &b.IdKomik, &b.NamaKomik, &b.NamaStudio, &b.RatingRataRata, &isActive, &b.TanggalDitambahkan); err != nil {
 			LogStatus("BookmarkHistoriController", "GetBookmarks", "ERROR", "Gagal scan bookmark User ID %d: %v", userId, err)
 			return nil, err
 		}
+		b.IsActive = isActive == 1
 		list = append(list, b)
 	}
 	LogStatus("BookmarkHistoriController", "GetBookmarks", "SUCCESS", "Berhasil mengambil %d bookmark untuk User ID %d", len(list), userId)
@@ -1731,7 +1791,7 @@ func (c *BookmarkHistoriController) GetHistori(userId int) ([]HistoriDTO, error)
 	}
 
 	query := `SELECT h.id_histori, h.id_pengguna, h.id_bab, b.nomor_bab,
-              COALESCE(k.id, 0), COALESCE(k.title, ''), h.tanggal_baca
+              COALESCE(k.id, 0), COALESCE(k.title, ''), COALESCE(k.is_active, 1), h.tanggal_baca
               FROM histori_baca h
               LEFT JOIN bab b ON h.id_bab = b.id_bab
               LEFT JOIN komik k ON b.id_komik = k.id
@@ -1748,10 +1808,12 @@ func (c *BookmarkHistoriController) GetHistori(userId int) ([]HistoriDTO, error)
 	list := make([]HistoriDTO, 0)
 	for rows.Next() {
 		var h HistoriDTO
-		if err := rows.Scan(&h.IdHistori, &h.IdPengguna, &h.IdBab, &h.NomorBab, &h.IdKomik, &h.NamaKomik, &h.TanggalBaca); err != nil {
+		var isActive int
+		if err := rows.Scan(&h.IdHistori, &h.IdPengguna, &h.IdBab, &h.NomorBab, &h.IdKomik, &h.NamaKomik, &isActive, &h.TanggalBaca); err != nil {
 			LogStatus("BookmarkHistoriController", "GetHistori", "ERROR", "Gagal scan histori User ID %d: %v", userId, err)
 			return nil, err
 		}
+		h.IsActive = isActive == 1
 		list = append(list, h)
 	}
 	LogStatus("BookmarkHistoriController", "GetHistori", "SUCCESS", "Berhasil mengambil %d riwayat baca untuk User ID %d", len(list), userId)
@@ -2217,15 +2279,19 @@ func (c *UserController) GetUserProfile(emailOrUsername string) (*UserDTO, error
 		return nil, err
 	}
 
-	query := `SELECT id_pengguna, username, email, role, is_premium
+	query := `SELECT id_pengguna, username, email, role, is_premium,
+                     COALESCE(is_active, 1), COALESCE(suspend_reason, ''),
+                     COALESCE(DATE_FORMAT(suspended_at, '%Y-%m-%d %H:%i:%s'), '')
               FROM pengguna WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)`
 
 	var (
 		u         UserDTO
 		isPremium int
+		isActive  int
 	)
 	err = conn.QueryRow(query, emailOrUsername, emailOrUsername).Scan(
 		&u.IdPengguna, &u.Username, &u.Email, &u.Role, &isPremium,
+		&isActive, &u.SuspendReason, &u.SuspendedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -2236,6 +2302,7 @@ func (c *UserController) GetUserProfile(emailOrUsername string) (*UserDTO, error
 		return nil, err
 	}
 	u.IsPremium = isPremium == 1
+	u.IsActive = isActive == 1
 	LogStatus("UserController", "GetUserProfile", "SUCCESS", "Profil pengguna '%s' (ID: %d, Role: %s, Premium: %t) berhasil dimuat", emailOrUsername, u.IdPengguna, u.Role, u.IsPremium)
 	return &u, nil
 }
@@ -2250,9 +2317,14 @@ func (c *UserController) GetUserById(id int) (*UserDTO, error) {
 	var (
 		u         UserDTO
 		isPremium int
+		isActive  int
 	)
-	err = conn.QueryRow("SELECT id_pengguna, username, email, role, is_premium FROM pengguna WHERE id_pengguna = ?", id).Scan(
+	err = conn.QueryRow(`SELECT id_pengguna, username, email, role, is_premium,
+                                COALESCE(is_active, 1), COALESCE(suspend_reason, ''),
+                                COALESCE(DATE_FORMAT(suspended_at, '%Y-%m-%d %H:%i:%s'), '')
+                         FROM pengguna WHERE id_pengguna = ?`, id).Scan(
 		&u.IdPengguna, &u.Username, &u.Email, &u.Role, &isPremium,
+		&isActive, &u.SuspendReason, &u.SuspendedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -2263,6 +2335,7 @@ func (c *UserController) GetUserById(id int) (*UserDTO, error) {
 		return nil, err
 	}
 	u.IsPremium = isPremium == 1
+	u.IsActive = isActive == 1
 	LogStatus("UserController", "GetUserById", "SUCCESS", "Pengguna ID %d ('%s', Role: %s) berhasil dimuat", id, u.Username, u.Role)
 	return &u, nil
 }
@@ -2356,7 +2429,10 @@ func (c *UserController) GetAllUsers() ([]UserDTO, error) {
 		return nil, err
 	}
 
-	rows, err := conn.Query("SELECT id_pengguna, username, email, role, is_premium FROM pengguna ORDER BY id_pengguna ASC")
+	rows, err := conn.Query(`SELECT id_pengguna, username, email, role, is_premium,
+                                   COALESCE(is_active, 1), COALESCE(suspend_reason, ''),
+                                   COALESCE(DATE_FORMAT(suspended_at, '%Y-%m-%d %H:%i:%s'), '')
+                            FROM pengguna ORDER BY id_pengguna ASC`)
 	if err != nil {
 		LogStatus("UserController", "GetAllUsers", "ERROR", "Gagal query daftar pengguna: %v", err)
 		return nil, err
@@ -2368,12 +2444,14 @@ func (c *UserController) GetAllUsers() ([]UserDTO, error) {
 		var (
 			u         UserDTO
 			isPremium int
+			isActive  int
 		)
-		if err := rows.Scan(&u.IdPengguna, &u.Username, &u.Email, &u.Role, &isPremium); err != nil {
+		if err := rows.Scan(&u.IdPengguna, &u.Username, &u.Email, &u.Role, &isPremium, &isActive, &u.SuspendReason, &u.SuspendedAt); err != nil {
 			LogStatus("UserController", "GetAllUsers", "ERROR", "Gagal scan data pengguna: %v", err)
 			return nil, err
 		}
 		u.IsPremium = isPremium == 1
+		u.IsActive = isActive == 1
 		list = append(list, u)
 	}
 	LogStatus("UserController", "GetAllUsers", "SUCCESS", "Admin berhasil mengambil %d pengguna", len(list))
@@ -2503,6 +2581,98 @@ func (c *UserController) DeleteUserByAdmin(id int) (bool, error) {
 	}
 	LogStatus("UserController", "DeleteUserByAdmin", "NOT_FOUND", "User ID %d tidak ditemukan untuk dihapus", id)
 	return false, nil
+}
+
+func (c *UserController) CheckUserActive(id int) (bool, string, error) {
+	if id <= 0 {
+		return true, "", nil
+	}
+	conn, err := GetConnection()
+	if err != nil {
+		return true, "", err
+	}
+	var (
+		isActive int
+		reason   string
+	)
+	err = conn.QueryRow("SELECT COALESCE(is_active, 1), COALESCE(suspend_reason, '') FROM pengguna WHERE id_pengguna = ?", id).Scan(&isActive, &reason)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return true, "", nil
+		}
+		return true, "", err
+	}
+	return isActive == 1, reason, nil
+}
+
+var ErrSelfSuspend = errors.New("Tidak dapat menonaktifkan akun Anda sendiri yang sedang aktif.")
+
+func (c *UserController) SetUserActiveStatus(targetId, adminId int, isActive bool, reason string, suspendComics bool) (bool, int, error) {
+	if targetId <= 0 {
+		return false, 0, errors.New("ID pengguna wajib diisi.")
+	}
+	if !isActive && adminId > 0 && targetId == adminId {
+		return false, 0, ErrSelfSuspend
+	}
+
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("UserController", "SetUserActiveStatus", "ERROR", "Koneksi database gagal: %v", err)
+		return false, 0, err
+	}
+
+	tx, err := conn.Begin()
+	if err != nil {
+		return false, 0, err
+	}
+	defer tx.Rollback()
+
+	var exists int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM pengguna WHERE id_pengguna = ?", targetId).Scan(&exists); err != nil {
+		return false, 0, err
+	}
+	if exists == 0 {
+		return false, 0, nil
+	}
+
+	trimmedReason := strings.TrimSpace(reason)
+	if len(trimmedReason) > 500 {
+		trimmedReason = trimmedReason[:500]
+	}
+
+	if isActive {
+		_, err = tx.Exec("UPDATE pengguna SET is_active = 1, suspend_reason = NULL, suspended_at = NULL WHERE id_pengguna = ?", targetId)
+	} else {
+		var reasonVal interface{}
+		if trimmedReason != "" {
+			reasonVal = trimmedReason
+		}
+		_, err = tx.Exec("UPDATE pengguna SET is_active = 0, suspend_reason = ?, suspended_at = NOW() WHERE id_pengguna = ?", reasonVal, targetId)
+	}
+	if err != nil {
+		return false, 0, err
+	}
+
+	affectedComics := 0
+	if !isActive && suspendComics {
+		res, err := tx.Exec("UPDATE komik SET is_active = 0 WHERE creatorID = ? AND COALESCE(is_active, 1) = 1", targetId)
+		if err != nil {
+			return false, 0, err
+		}
+		n, _ := res.RowsAffected()
+		affectedComics = int(n)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, 0, err
+	}
+
+	statusLabel := "diaktifkan"
+	if !isActive {
+		statusLabel = "dinonaktifkan (suspended)"
+	}
+	LogStatus("UserController", "SetUserActiveStatus", "SUCCESS", "User ID %d berhasil %s oleh Admin ID %d (komik ikut nonaktif: %d)", targetId, statusLabel, adminId, affectedComics)
+	return true, affectedComics, nil
 }
 
 type ProfilController struct{}
@@ -3069,6 +3239,7 @@ func (c *RekomendasiController) GetPersonalRecommendations(userID, limit int) ([
 
 	query := komikSelectCols + `
 		WHERE COALESCE(k.verification_status, 'Approved') = 'Approved'
+		AND COALESCE(k.is_active, 1) = 1
 		AND (? <= 0 OR k.id NOT IN (
 			SELECT rb.id_komik FROM histori_baca hb
 			JOIN bab rb ON rb.id_bab = hb.id_bab WHERE hb.id_pengguna = ?
@@ -3176,6 +3347,7 @@ func (c *RekomendasiController) GetSimilarComics(comicID, limit int) ([]Rekomend
 
 	query := komikSelectCols + `
 		WHERE COALESCE(k.verification_status, 'Approved') = 'Approved'
+		AND COALESCE(k.is_active, 1) = 1
 		AND k.id != ?
 		ORDER BY
 		(

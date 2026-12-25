@@ -7,6 +7,22 @@ import (
 )
 
 var ErrInvalidPassword = errors.New("Password salah.")
+var ErrAccountSuspended = errors.New("Akun Anda sedang dinonaktifkan sementara oleh Admin.")
+
+type AccountSuspendedError struct {
+	Reason string
+}
+
+func (e *AccountSuspendedError) Error() string {
+	if strings.TrimSpace(e.Reason) != "" {
+		return "Akun Anda sedang dinonaktifkan sementara oleh Admin. Alasan: " + strings.TrimSpace(e.Reason)
+	}
+	return ErrAccountSuspended.Error()
+}
+
+func (e *AccountSuspendedError) Unwrap() error {
+	return ErrAccountSuspended
+}
 
 type RegisterController struct{}
 
@@ -22,21 +38,24 @@ func (c *UserController) LoginWithQuery(emailOrUsername, passwordInput string) (
 		return nil, err
 	}
 
-	query := `SELECT id_pengguna, username, email, password, role, is_premium
+	query := `SELECT id_pengguna, username, email, password, role, is_premium,
+                     COALESCE(is_active, 1), COALESCE(suspend_reason, '')
               FROM pengguna
               WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)`
 
 	var (
-		idPengguna int
-		username   string
-		dbEmail    string
-		dbPassword string
-		role       string
-		isPremium  int
+		idPengguna    int
+		username      string
+		dbEmail       string
+		dbPassword    string
+		role          string
+		isPremium     int
+		isActive      int
+		suspendReason string
 	)
 
 	err = conn.QueryRow(query, emailOrUsername, emailOrUsername).Scan(
-		&idPengguna, &username, &dbEmail, &dbPassword, &role, &isPremium,
+		&idPengguna, &username, &dbEmail, &dbPassword, &role, &isPremium, &isActive, &suspendReason,
 	)
 
 	if err != nil {
@@ -51,6 +70,11 @@ func (c *UserController) LoginWithQuery(emailOrUsername, passwordInput string) (
 	if dbPassword != passwordInput {
 		LogStatus("UserController", "LoginWithQuery", "FAILED", "Password tidak cocok untuk '%s'", emailOrUsername)
 		return nil, ErrInvalidPassword
+	}
+
+	if isActive != 1 {
+		LogStatus("UserController", "LoginWithQuery", "SUSPENDED", "Login ditolak untuk akun nonaktif '%s' (ID: %d)", username, idPengguna)
+		return nil, &AccountSuspendedError{Reason: suspendReason}
 	}
 
 	var loggedInUser UserInterface

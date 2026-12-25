@@ -1,8 +1,9 @@
-import { header } from "./header.js";
-import { getAllComics } from "./comicData.js";
+import { header, setupSidebar } from "./header.js";
+import { getApiBase, getAllComics, mapApiComicToLocal } from "./comicData.js";
 import { comicCard } from "./comicsCard.js";
+import { updateThemeButton } from "./theme.js";
 
-export function frontBookmark() {
+export async function frontBookmark() {
     const app = document.getElementById("app");
 
     if (!app) return;
@@ -24,21 +25,71 @@ export function frontBookmark() {
         return;
     }
 
+    const apiBase = getApiBase();
     const bookmarkKey = `comicid_bookmarks_${userId}`;
 
-    let bookmarkIds = [];
-
+    let localBookmarkIds = [];
     try {
-        bookmarkIds = JSON.parse(
-            localStorage.getItem(bookmarkKey) || "[]"
-        );
+        const parsed = JSON.parse(localStorage.getItem(bookmarkKey) || "[]");
+        localBookmarkIds = Array.isArray(parsed) ? parsed : [];
     } catch (error) {
         console.error("Gagal membaca bookmark:", error);
     }
 
-    const bookmarkedComics = getAllComics().filter(comic =>
-        bookmarkIds.some(id => String(id) === String(comic.id))
-    );
+    const cachedComics = getAllComics({ includeUnverified: true });
+    const cachedById = new Map(cachedComics.map(comic => [String(comic.id), comic]));
+
+    let serverBookmarks = null;
+    try {
+        const res = await fetch(`${apiBase}/api/bookmarks?user_id=${encodeURIComponent(userId)}`);
+        if (res.ok) {
+            const json = await res.json();
+            if (json && json.success && Array.isArray(json.data)) {
+                serverBookmarks = json.data;
+            }
+        }
+    } catch (error) {
+        console.warn("Gagal memuat bookmark dari backend:", error);
+    }
+
+    let bookmarkedComics = [];
+    if (serverBookmarks !== null) {
+        const mergedIds = [];
+        for (const item of serverBookmarks) {
+            const idStr = String(item.comic_id);
+            if (!mergedIds.includes(idStr)) mergedIds.push(idStr);
+
+            const cached = cachedById.get(idStr);
+            if (cached) {
+                bookmarkedComics.push({
+                    ...cached,
+                    isActive: item.is_active !== false
+                });
+            } else {
+                bookmarkedComics.push(mapApiComicToLocal({
+                    id: item.comic_id,
+                    title: item.comic_name || "Komik",
+                    studio: item.studio || "-",
+                    rating: item.rating ?? 0,
+                    is_active: item.is_active !== false
+                }));
+            }
+        }
+
+        // Sertakan bookmark lokal jika belum tersinkron ke server
+        for (const localId of localBookmarkIds) {
+            const idStr = String(localId);
+            if (mergedIds.includes(idStr)) continue;
+            const cached = cachedById.get(idStr);
+            if (cached) {
+                bookmarkedComics.push(cached);
+            }
+        }
+    } else {
+        bookmarkedComics = cachedComics.filter(comic =>
+            localBookmarkIds.some(id => String(id) === String(comic.id))
+        );
+    }
 
     app.innerHTML = `
         ${header()}
@@ -57,7 +108,7 @@ export function frontBookmark() {
                         <h1 id="bookmark-title">Bookmark Saya</h1>
 
                         <p class="trending-description">
-                            Kumpulan komik yang kamu simpan.
+                            Kumpulan komik yang kamu simpan. Komik yang sedang dinonaktifkan tetap tampil dengan label Nonaktif.
                         </p>
                     </div>
                 </div>
@@ -82,4 +133,7 @@ export function frontBookmark() {
             </section>
         </main>
     `;
+
+    setupSidebar();
+    updateThemeButton();
 }

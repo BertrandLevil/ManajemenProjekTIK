@@ -309,18 +309,109 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.AssertEqual(http.StatusBadRequest, rec.Code, "email pengguna permanen")
 	})
 
-	tracker.Run("admin dapat menghapus akun pengguna berdasarkan id", func(a *AssertionTracker) {
+	tracker.Run("endpoint hapus akun permanen dinonaktifkan", func(a *AssertionTracker) {
 		req := httptest.NewRequest(http.MethodDelete, "/api/admin/users?id=9999", nil)
 		rec := httptest.NewRecorder()
 		AdminUsersHttpHandler(userCtrl)(rec, req)
-		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "admin hapus akun")
+		a.AssertEqual(http.StatusMethodNotAllowed, rec.Code, "hapus akun permanen mengembalikan 405")
 	})
 
-	tracker.Run("penghapusan pengguna menolak permintaan tanpa parameter id", func(a *AssertionTracker) {
-		req := httptest.NewRequest(http.MethodDelete, "/api/admin/users", nil)
-		rec := httptest.NewRecorder()
-		AdminUsersHttpHandler(userCtrl)(rec, req)
-		a.AssertEqual(http.StatusBadRequest, rec.Code, "wajib parameter id")
+	tracker.Run("siklus nonaktifkan (suspend) akun memblokir login dan aksi user online", func(a *AssertionTracker) {
+		conn, err := GetConnection()
+		if err != nil {
+			a.Assert(true, "skip integrasi db jika offline")
+			return
+		}
+		uniqueEmail := fmt.Sprintf("suspend_uji_%d@test.com", time.Now().UnixNano())
+		uniqueName := fmt.Sprintf("susp_%d", time.Now().UnixNano()%1000000)
+		okCreate, err := userCtrl.CreateUserByAdmin(uniqueName, uniqueEmail, "password123", "Kreator", false)
+		a.Assert(err == nil && okCreate, "akun uji berhasil dibuat")
+		if !okCreate {
+			return
+		}
+		var userId int
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE LOWER(email)=LOWER(?)", uniqueEmail).Scan(&userId)
+		if userId <= 0 {
+			a.Assert(false, "id akun uji tidak ditemukan")
+			return
+		}
+		comicId, _ := komikCtrl.CreateKomik(userId, fmt.Sprintf("KomikSusp_%d", time.Now().UnixNano()), uniqueName, "Sinopsis uji suspend kreator", "Studio", "Komik", "Action", "#8b5cf6", "New", "", nil)
+		defer func() {
+			if comicId > 0 {
+				_, _ = komikCtrl.DeleteKomik(comicId)
+			}
+			_, _ = conn.Exec("DELETE FROM pengguna WHERE id_pengguna = ?", userId)
+		}()
+
+		// Tolak admin menonaktifkan diri sendiri
+		reqSelf := httptest.NewRequest(http.MethodPost, "/api/admin/users/status", bytes.NewBufferString(
+			fmt.Sprintf(`{"id":%d,"admin_id":%d,"is_active":false,"reason":"self"}`, userId, userId),
+		))
+		recSelf := httptest.NewRecorder()
+		AdminUsersStatusHttpHandler(userCtrl)(recSelf, reqSelf)
+		a.AssertEqual(http.StatusBadRequest, recSelf.Code, "tidak boleh menonaktifkan akun sendiri")
+
+		// Nonaktifkan akun kreator + komiknya
+		reqSusp := httptest.NewRequest(http.MethodPost, "/api/admin/users/status", bytes.NewBufferString(
+			fmt.Sprintf(`{"id":%d,"admin_id":999999,"is_active":false,"reason":"Pelanggaran pedoman","suspend_comics":true}`, userId),
+		))
+		recSusp := httptest.NewRecorder()
+		AdminUsersStatusHttpHandler(userCtrl)(recSusp, reqSusp)
+		a.AssertEqual(http.StatusOK, recSusp.Code, "admin berhasil menonaktifkan akun")
+
+		if comicId > 0 {
+			c, _ := komikCtrl.GetKomikById(comicId)
+			a.Assert(c != nil && !c.IsActive, "komik kreator ikut dinonaktifkan saat suspend_comics=true")
+		}
+
+		// Password salah tetap 401 (tidak membocorkan status suspend)
+		reqWrong := httptest.NewRequest(http.MethodPost, "/api/login", bytes.NewBufferString(
+			fmt.Sprintf(`{"email":"%s","password":"salahpassword"}`, uniqueEmail),
+		))
+		recWrong := httptest.NewRecorder()
+		LoginHttpHandler(userCtrl)(recWrong, reqWrong)
+		a.AssertEqual(http.StatusUnauthorized, recWrong.Code, "password salah tetap 401")
+
+		// Login dengan kredensial benar ditolak 403 account_suspended=true
+		reqLogin := httptest.NewRequest(http.MethodPost, "/api/login", bytes.NewBufferString(
+			fmt.Sprintf(`{"email":"%s","password":"password123"}`, uniqueEmail),
+		))
+		recLogin := httptest.NewRecorder()
+		LoginHttpHandler(userCtrl)(recLogin, reqLogin)
+		a.AssertEqual(http.StatusForbidden, recLogin.Code, "login akun nonaktif mengembalikan 403")
+		a.Assert(strings.Contains(recLogin.Body.String(), `"account_suspended":true`), "login menyertakan flag account_suspended:true")
+		a.Assert(strings.Contains(recLogin.Body.String(), "Pelanggaran pedoman"), "login menyertakan alasan suspend")
+
+		// Endpoint status online melaporkan account_suspended=true
+		reqStatus := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/user/status?user_id=%d", userId), nil)
+		recStatus := httptest.NewRecorder()
+		UserStatusHttpHandler(userCtrl)(recStatus, reqStatus)
+		a.AssertEqual(http.StatusOK, recStatus.Code, "status user online 200")
+		a.Assert(strings.Contains(recStatus.Body.String(), `"is_active":false`), "status melaporkan is_active:false")
+
+		// Aksi tulis user online diblokir 403 account_suspended=true
+		reqBm := httptest.NewRequest(http.MethodPost, "/api/bookmarks", bytes.NewBufferString(
+			fmt.Sprintf(`{"user_id":%d,"comic_id":1}`, userId),
+		))
+		recBm := httptest.NewRecorder()
+		BookmarksHttpHandler(bookmarkCtrl)(recBm, reqBm)
+		a.AssertEqual(http.StatusForbidden, recBm.Code, "aksi bookmark user nonaktif diblokir 403")
+		a.Assert(strings.Contains(recBm.Body.String(), `"account_suspended":true`), "bookmark menyertakan flag account_suspended:true")
+
+		// Aktifkan kembali akun -> bisa login lagi
+		reqAct := httptest.NewRequest(http.MethodPost, "/api/admin/users/status", bytes.NewBufferString(
+			fmt.Sprintf(`{"id":%d,"admin_id":999999,"is_active":true}`, userId),
+		))
+		recAct := httptest.NewRecorder()
+		AdminUsersStatusHttpHandler(userCtrl)(recAct, reqAct)
+		a.AssertEqual(http.StatusOK, recAct.Code, "admin berhasil mengaktifkan kembali akun")
+
+		reqLoginOk := httptest.NewRequest(http.MethodPost, "/api/login", bytes.NewBufferString(
+			fmt.Sprintf(`{"email":"%s","password":"password123"}`, uniqueEmail),
+		))
+		recLoginOk := httptest.NewRecorder()
+		LoginHttpHandler(userCtrl)(recLoginOk, reqLoginOk)
+		a.AssertEqual(http.StatusOK, recLoginOk.Code, "akun yang diaktifkan kembali dapat login")
 	})
 
 	// ==========================================
@@ -399,11 +490,127 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusBadRequest || rec.Code == http.StatusInternalServerError, "perbarui komik")
 	})
 
-	tracker.Run("kreator dapat menghapus data komik", func(a *AssertionTracker) {
+	tracker.Run("endpoint hapus komik permanen dinonaktifkan", func(a *AssertionTracker) {
 		req := httptest.NewRequest(http.MethodDelete, "/api/comics/detail?id=9999", nil)
 		rec := httptest.NewRecorder()
 		ComicsDetailHttpHandler(komikCtrl)(rec, req)
-		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusInternalServerError, "hapus komik")
+		a.AssertEqual(http.StatusMethodNotAllowed, rec.Code, "hapus komik permanen mengembalikan 405")
+	})
+
+	tracker.Run("kreator dapat menonaktifkan dan mengaktifkan komik tanpa menghapus data", func(a *AssertionTracker) {
+		conn, err := GetConnection()
+		if err != nil {
+			a.Assert(true, "skip integrasi db jika offline")
+			return
+		}
+		var creatorId int
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE role IN ('Kreator','Admin') LIMIT 1").Scan(&creatorId)
+		var premiumUserId int
+		_ = conn.QueryRow("SELECT id_pengguna FROM pengguna WHERE COALESCE(is_premium,0)=1 LIMIT 1").Scan(&premiumUserId)
+		if creatorId == 0 {
+			a.Assert(true, "skip jika tidak ada akun kreator di db")
+			return
+		}
+
+		title := fmt.Sprintf("KomikUjiStatus_%d", time.Now().UnixNano())
+		comicId, err := komikCtrl.CreateKomik(creatorId, title, "Tester", "Sinopsis uji status aktif/nonaktif", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil)
+		a.Assert(err == nil && comicId > 0, "komik uji berhasil dibuat")
+		if comicId <= 0 {
+			return
+		}
+		defer func() {
+			_, _ = conn.Exec("DELETE FROM bookmark WHERE id_komik = ?", comicId)
+			_, _ = komikCtrl.DeleteKomik(comicId)
+		}()
+		_, _ = conn.Exec("UPDATE komik SET verification_status = 'Approved' WHERE id = ?", comicId)
+
+		okBab, err := babCtrl.CreateBab(comicId, 1, "2026-01-01")
+		a.Assert(err == nil && okBab, "chapter uji berhasil dibuat")
+		var chapterId int
+		_ = conn.QueryRow("SELECT id_bab FROM bab WHERE id_komik = ? AND nomor_bab = 1 LIMIT 1", comicId).Scan(&chapterId)
+		_, _ = bookmarkCtrl.AddBookmark(creatorId, comicId)
+
+		setStatus := func(targetCreator int, isActive bool) *httptest.ResponseRecorder {
+			body := fmt.Sprintf(`{"id":%d,"creator_id":%d,"is_active":%t}`, comicId, targetCreator, isActive)
+			req := httptest.NewRequest(http.MethodPost, "/api/comics/status", bytes.NewBufferString(body))
+			rec := httptest.NewRecorder()
+			ComicsStatusHttpHandler(komikCtrl)(rec, req)
+			return rec
+		}
+
+		// Tolak kreator yang bukan pemilik
+		a.AssertEqual(http.StatusNotFound, setStatus(creatorId+99999, false).Code, "kreator lain tidak dapat mengubah status komik")
+
+		// Nonaktifkan komik
+		a.AssertEqual(http.StatusOK, setStatus(creatorId, false).Code, "kreator pemilik dapat menonaktifkan komik")
+
+		// Detail tetap mengembalikan komik dengan IsActive=false agar UI dapat menampilkan status Nonaktif
+		detail, err := komikCtrl.GetKomikById(comicId)
+		a.Assert(err == nil && detail != nil && !detail.IsActive, "detail komik menandai IsActive=false")
+
+		// Daftar publik menyembunyikan komik nonaktif
+		publicList, err := komikCtrl.GetAllKomikFiltered("", "", "", "Approved", 0)
+		foundPublic := false
+		for _, item := range publicList {
+			if item.IdKomik == comicId {
+				foundPublic = true
+			}
+		}
+		a.Assert(err == nil && !foundPublic, "komik nonaktif disembunyikan dari katalog publik")
+
+		// Daftar rekomendasi menyembunyikan komik nonaktif
+		recs, _, recErr := NewRekomendasiController().GetPersonalRecommendations(0, 20)
+		foundRec := false
+		for _, item := range recs {
+			if item.IdKomik == comicId {
+				foundRec = true
+			}
+		}
+		a.Assert(recErr == nil && !foundRec, "komik nonaktif disembunyikan dari rekomendasi")
+
+		// Daftar kreator tetap menampilkan komik nonaktif
+		creatorList, err := komikCtrl.GetAllKomikFiltered("", "", "", "all", creatorId)
+		foundCreator := false
+		for _, item := range creatorList {
+			if item.IdKomik == comicId && !item.IsActive {
+				foundCreator = true
+			}
+		}
+		a.Assert(err == nil && foundCreator, "komik nonaktif tetap tampil di daftar kreator")
+
+		// Bookmark tetap menyimpan komik dengan IsActive=false
+		bms, err := bookmarkCtrl.GetBookmarks(creatorId)
+		foundBmInactive := false
+		for _, b := range bms {
+			if b.IdKomik == comicId && !b.IsActive {
+				foundBmInactive = true
+			}
+		}
+		a.Assert(err == nil && foundBmInactive, "bookmark tetap menampilkan komik dengan IsActive=false")
+
+		// Daftar chapter publik kosong, daftar chapter kreator tetap ada
+		publicChapters, err := babCtrl.GetBabByKomik(comicId, 0)
+		a.Assert(err == nil && len(publicChapters) == 0, "daftar chapter publik tidak menampilkan komik nonaktif")
+		creatorChapters, err := babCtrl.GetBabByKomik(comicId, creatorId)
+		a.Assert(err == nil && len(creatorChapters) == 1, "kreator pemilik tetap dapat melihat chapter komik nonaktif")
+
+		// Halaman chapter diblokir (403 inactive=true) untuk semua user termasuk premium & pemilik
+		if chapterId > 0 {
+			checkReader := premiumUserId
+			if checkReader == 0 {
+				checkReader = creatorId
+			}
+			reqPages := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/chapter-pages?chapter_id=%d&user_id=%d", chapterId, checkReader), nil)
+			recPages := httptest.NewRecorder()
+			ChapterPagesHttpHandler(babCtrl)(recPages, reqPages)
+			a.AssertEqual(http.StatusForbidden, recPages.Code, "akses halaman chapter nonaktif mengembalikan 403 untuk semua user")
+			a.Assert(strings.Contains(recPages.Body.String(), `"inactive":true`), "respons 403 memuat flag inactive:true")
+		}
+
+		// Aktifkan kembali komik
+		a.AssertEqual(http.StatusOK, setStatus(creatorId, true).Code, "kreator dapat mengaktifkan kembali komik")
+		reactivated, err := komikCtrl.GetKomikById(comicId)
+		a.Assert(err == nil && reactivated != nil && reactivated.IsActive, "komik kembali aktif setelah diaktifkan")
 	})
 
 	tracker.Run("admin dapat memverifikasi kelayakan rilis komik", func(a *AssertionTracker) {

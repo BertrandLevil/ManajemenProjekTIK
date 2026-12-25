@@ -22,6 +22,7 @@ type KomikDTO struct {
 	Color              string   `json:"color"`
 	Status             string   `json:"status"`
 	Cover              string   `json:"cover"`
+	IsActive           bool     `json:"is_active"`
 	IsTrending         bool     `json:"is_trending"`
 	IsPopular          bool     `json:"is_popular"`
 	IsPremium          bool     `json:"is_premium"`
@@ -69,6 +70,7 @@ type BookmarkDTO struct {
 	NamaKomik          string  `json:"comic_name"`
 	NamaStudio         string  `json:"studio"`
 	RatingRataRata     float64 `json:"rating"`
+	IsActive           bool    `json:"is_active"`
 	TanggalDitambahkan string  `json:"added_at"`
 }
 
@@ -79,6 +81,7 @@ type HistoriDTO struct {
 	NomorBab    int    `json:"chapter_number"`
 	IdKomik     int    `json:"comic_id"`
 	NamaKomik   string `json:"comic_name"`
+	IsActive    bool   `json:"is_active"`
 	TanggalBaca string `json:"read_at"`
 }
 
@@ -99,11 +102,14 @@ type TransaksiDTO struct {
 }
 
 type UserDTO struct {
-	IdPengguna int    `json:"id"`
-	Username   string `json:"username"`
-	Email      string `json:"email"`
-	Role       string `json:"role"`
-	IsPremium  bool   `json:"is_premium"`
+	IdPengguna    int    `json:"id"`
+	Username      string `json:"username"`
+	Email         string `json:"email"`
+	Role          string `json:"role"`
+	IsPremium     bool   `json:"is_premium"`
+	IsActive      bool   `json:"is_active"`
+	SuspendReason string `json:"suspend_reason,omitempty"`
+	SuspendedAt   string `json:"suspended_at,omitempty"`
 }
 
 type ProfilDTO struct {

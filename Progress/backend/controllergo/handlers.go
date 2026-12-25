@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -85,6 +86,16 @@ func LoginHttpHandler(controller interface {
 		if err != nil {
 			if errorsIs(err, ErrInvalidPassword) {
 				sendJSONError(w, http.StatusUnauthorized, "Password salah.")
+				return
+			}
+			var suspErr *AccountSuspendedError
+			if errors.As(err, &suspErr) {
+				sendJSON(w, http.StatusForbidden, map[string]interface{}{
+					"success":           false,
+					"account_suspended": true,
+					"reason":            strings.TrimSpace(suspErr.Reason),
+					"message":           suspErr.Error(),
+				})
 				return
 			}
 			fmt.Printf("[LoginHandler] Error: %v\n", err)
@@ -353,7 +364,20 @@ func ChapterPagesHttpHandler(controller *BabController) http.HandlerFunc {
 		}
 
 		access, accessErr := controller.CheckChapterAccess(idBab, userId)
-		if accessErr == nil && !access.Allowed && access.PremiumLocked {
+		if accessErr != nil {
+			sendJSONError(w, http.StatusInternalServerError, "Gagal memeriksa akses chapter.")
+			return
+		}
+		if access.Inactive {
+			sendJSON(w, http.StatusForbidden, map[string]interface{}{
+				"success":  false,
+				"inactive": true,
+				"comic_id": access.ComicId,
+				"message":  "Komik ini sedang dinonaktifkan sementara.",
+			})
+			return
+		}
+		if !access.Allowed && access.PremiumLocked {
 			sendJSON(w, http.StatusForbidden, map[string]interface{}{
 				"success":          false,
 				"premium_required": true,

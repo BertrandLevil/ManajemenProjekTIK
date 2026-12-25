@@ -240,8 +240,8 @@ export function frontManajemenUser() {
                 <button type="button" class="um-bulk-btn role" id="um-bulk-change-role">
                     Ubah Role
                 </button>
-                <button type="button" class="um-bulk-btn delete" id="um-bulk-delete">
-                    Hapus Terpilih
+                <button type="button" class="um-bulk-btn delete" id="um-bulk-suspend">
+                    Nonaktifkan Terpilih
                 </button>
                 <button type="button" class="um-bulk-btn cancel" id="um-bulk-cancel">
                     Batal
@@ -269,7 +269,10 @@ export function frontManajemenUser() {
                             email: u.email || fallbackSample.email,
                             role: u.role || "Pembaca",
                             is_premium: !!u.is_premium,
-                            status: fallbackSample.status || "Active",
+                            is_active: typeof u.is_active === "boolean" ? u.is_active : true,
+                            status: u.is_active === false ? "Suspended" : "Active",
+                            suspend_reason: u.suspend_reason || "",
+                            suspended_at: u.suspended_at || "",
                             location: fallbackSample.location || "Indonesia, East",
                             joined: fallbackSample.joined || "January 2, 2025",
                             comicsRead: fallbackSample.comicsRead || Math.floor(Math.random() * 50) + 10,
@@ -435,19 +438,15 @@ export function frontManajemenUser() {
                                 ${ICONS.edit}
                                 <span>Edit User</span>
                             </button>
-                            <button type="button" class="um-menu-item" data-toggle-status-id="${user.id}">
+                            <button
+                                type="button"
+                                class="um-menu-item ${isSuspended ? "" : "danger"}"
+                                data-toggle-status-id="${user.id}"
+                                ${userIsSelf && !isSuspended ? "disabled style='opacity: 0.45; cursor: not-allowed;'" : ""}
+                                title="${userIsSelf && !isSuspended ? "Tidak dapat menonaktifkan akun Anda sendiri" : (isSuspended ? "Aktifkan kembali akun" : "Nonaktifkan (Suspend) akun")}"
+                            >
                                 ${isSuspended ? ICONS.play : ICONS.pause}
                                 <span>${isSuspended ? "Aktifkan Akun" : "Nonaktifkan (Suspend)"}</span>
-                            </button>
-                            <button 
-                                type="button" 
-                                class="um-menu-item danger" 
-                                data-remove-id="${user.id}"
-                                ${userIsSelf ? "disabled style='opacity: 0.45; cursor: not-allowed;'" : ""}
-                                title="${userIsSelf ? "Tidak dapat menghapus akun Anda sendiri" : "Hapus Pengguna"}"
-                            >
-                                ${ICONS.trash}
-                                <span>Remove</span>
                             </button>
                         </div>
                     </td>
@@ -606,39 +605,24 @@ export function frontManajemenUser() {
             });
         });
 
-        // Toggle status (Active / Suspended) - Sesuai SRS "menonaktifkan user"
+        // Toggle status (Active / Suspended) - tersimpan di database, tanpa hapus permanen
         document.querySelectorAll("[data-toggle-status-id]").forEach(btn => {
             btn.addEventListener("click", (e) => {
                 e.stopPropagation();
                 const userId = Number(btn.dataset.toggleStatusId);
                 const user = allUsers.find(u => u.id === userId);
-                if (user) {
-                    user.status = user.status === "Suspended" ? "Active" : "Suspended";
-                    showToast(
-                        user.status === "Suspended"
-                            ? `Akun ${user.username} dinonaktifkan (Suspended)`
-                            : `Akun ${user.username} diaktifkan kembali (Active)`,
-                        "info"
-                    );
-                    renderTable();
-                }
-            });
-        });
-
-        // Remove handlers (SRS: Check subscription & self-protection)
-        document.querySelectorAll("[data-remove-id]").forEach(btn => {
-            btn.addEventListener("click", (e) => {
-                e.stopPropagation();
-                const userId = Number(btn.dataset.removeId);
-                const user = allUsers.find(u => u.id === userId);
                 if (!user) return;
 
-                if (isSelf(user)) {
-                    showToast("Tidak dapat menghapus akun Anda sendiri yang sedang aktif!", "error");
+                if (user.status !== "Suspended" && isSelf(user)) {
+                    showToast("Tidak dapat menonaktifkan akun Anda sendiri yang sedang aktif!", "error");
                     return;
                 }
 
-                confirmRemoveUser(user);
+                if (user.status === "Suspended") {
+                    openActivateUserModal(user);
+                } else {
+                    openSuspendUserModal(user);
+                }
             });
         });
     }
@@ -703,6 +687,18 @@ export function frontManajemenUser() {
                             <span class="um-detail-info-label">Waktu Bergabung</span>
                             <span class="um-detail-info-val">${escapeHTML(user.joined || 'January 2, 2025')}</span>
                         </div>
+                        ${user.status === "Suspended" ? `
+                            <div class="um-detail-info-row">
+                                <span class="um-detail-info-label">Alasan Nonaktif</span>
+                                <span class="um-detail-info-val" style="color: #fca5a5;">${escapeHTML(user.suspend_reason || "Tidak ada catatan alasan")}</span>
+                            </div>
+                            ${user.suspended_at ? `
+                                <div class="um-detail-info-row">
+                                    <span class="um-detail-info-label">Waktu Dinonaktifkan</span>
+                                    <span class="um-detail-info-val">${escapeHTML(user.suspended_at)}</span>
+                                </div>
+                            ` : ""}
+                        ` : ""}
                     </div>
 
                     <div class="um-modal-actions">
@@ -945,26 +941,35 @@ export function frontManajemenUser() {
         });
     }
 
-    // Modal Confirm Remove User
-    function confirmRemoveUser(user) {
-        if (user.is_premium) {
-            showToast("user can't be deleted (User masih aktif berlangganan premium)", "error");
-            return;
-        }
-
+    function openSuspendUserModal(user) {
         const modalContainer = document.getElementById("um-modal-container");
+        const isCreator = user.role === "Kreator";
+
         modalContainer.innerHTML = `
             <div class="um-modal-overlay" id="um-modal-overlay">
                 <div class="um-modal">
-                    <h2>Hapus Pengguna?</h2>
+                    <h2>Nonaktifkan Akun (Suspend)?</h2>
                     <p class="um-modal-desc">
-                        Apakah Anda yakin ingin menghapus akun <strong>${escapeHTML(user.username)}</strong> (${escapeHTML(user.email)})?
-                        Tindakan ini tidak dapat dibatalkan.
+                        Akun <strong>${escapeHTML(user.username)}</strong> (${escapeHTML(user.email)}) tidak akan bisa login atau melakukan aktivitas apa pun sampai diaktifkan kembali. Data transaksi, ulasan, dan histori tetap aman tersimpan.
                     </p>
+
+                    <div class="um-form-group">
+                        <label for="um-suspend-reason">Alasan Penonaktifan</label>
+                        <textarea id="um-suspend-reason" class="um-form-input" rows="3" maxlength="500"></textarea>
+                    </div>
+
+                    ${isCreator ? `
+                        <div class="um-form-group">
+                            <label class="um-checkbox-label">
+                                <input type="checkbox" id="um-suspend-comics">
+                                <span>Sekalian nonaktifkan semua komik milik kreator ini</span>
+                            </label>
+                        </div>
+                    ` : ""}
 
                     <div class="um-modal-actions">
                         <button type="button" class="um-btn-cancel" id="um-modal-cancel">Batal</button>
-                        <button type="button" class="um-btn-danger" id="um-btn-confirm-delete">Hapus User</button>
+                        <button type="button" class="um-btn-danger" id="um-btn-confirm-suspend">Nonaktifkan Akun</button>
                     </div>
                 </div>
             </div>
@@ -974,28 +979,84 @@ export function frontManajemenUser() {
             modalContainer.innerHTML = "";
         });
 
-        document.getElementById("um-btn-confirm-delete").addEventListener("click", async () => {
+        document.getElementById("um-btn-confirm-suspend").addEventListener("click", async () => {
+            const reason = (document.getElementById("um-suspend-reason")?.value || "").trim();
+            const suspendComics = Boolean(document.getElementById("um-suspend-comics")?.checked);
+            const adminId = Number(localStorage.getItem("comicid_user_id") || 0);
+
             try {
                 const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
-                const res = await fetch(`${apiBase}/api/admin/users?id=${user.id}`, {
-                    method: "DELETE"
+                const res = await fetch(`${apiBase}/api/admin/users/status`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        id: user.id,
+                        admin_id: adminId,
+                        is_active: false,
+                        reason,
+                        suspend_comics: suspendComics
+                    })
                 });
-
-                if (res.ok) {
-                    showToast("User berhasil dihapus", "success");
+                const json = await res.json().catch(() => ({}));
+                if (res.ok && json.success) {
+                    showToast(json.message || `Akun ${user.username} dinonaktifkan (Suspended).`, "success");
                     modalContainer.innerHTML = "";
-                    selectedUserIds.delete(user.id);
                     fetchUsers();
                 } else {
-                    const err = await res.json();
-                    showToast(err.error || "Gagal menghapus user", "error");
+                    showToast(json.message || json.error || "Gagal menonaktifkan pengguna.", "error");
                 }
             } catch {
-                allUsers = allUsers.filter(u => u.id !== user.id);
-                selectedUserIds.delete(user.id);
-                showToast("User berhasil dihapus", "success");
-                modalContainer.innerHTML = "";
-                renderTable();
+                showToast("Gagal terhubung ke server backend.", "error");
+            }
+        });
+    }
+
+    function openActivateUserModal(user) {
+        const modalContainer = document.getElementById("um-modal-container");
+        modalContainer.innerHTML = `
+            <div class="um-modal-overlay" id="um-modal-overlay">
+                <div class="um-modal">
+                    <h2>Aktifkan Kembali Akun?</h2>
+                    <p class="um-modal-desc">
+                        Akun <strong>${escapeHTML(user.username)}</strong> (${escapeHTML(user.email)}) akan dapat login dan menggunakan ComicID kembali.
+                        ${user.suspend_reason ? `<br><br><small style="color:#fca5a5;">Alasan suspend sebelumnya: ${escapeHTML(user.suspend_reason)}</small>` : ""}
+                    </p>
+
+                    <div class="um-modal-actions">
+                        <button type="button" class="um-btn-cancel" id="um-modal-cancel">Batal</button>
+                        <button type="button" class="um-btn-submit" id="um-btn-confirm-activate">Aktifkan Akun</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        document.getElementById("um-modal-cancel").addEventListener("click", () => {
+            modalContainer.innerHTML = "";
+        });
+
+        document.getElementById("um-btn-confirm-activate").addEventListener("click", async () => {
+            const adminId = Number(localStorage.getItem("comicid_user_id") || 0);
+            try {
+                const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
+                const res = await fetch(`${apiBase}/api/admin/users/status`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        id: user.id,
+                        admin_id: adminId,
+                        is_active: true
+                    })
+                });
+                const json = await res.json().catch(() => ({}));
+                if (res.ok && json.success) {
+                    showToast(json.message || `Akun ${user.username} berhasil diaktifkan kembali.`, "success");
+                    modalContainer.innerHTML = "";
+                    fetchUsers();
+                } else {
+                    showToast(json.message || json.error || "Gagal mengaktifkan pengguna.", "error");
+                }
+            } catch {
+                showToast("Gagal terhubung ke server backend.", "error");
             }
         });
     }
@@ -1082,22 +1143,27 @@ export function frontManajemenUser() {
         });
     }
 
-    // Bulk Delete
-    function openBulkDeleteModal() {
+    // Bulk Suspend
+    function openBulkSuspendModal() {
         const count = selectedUserIds.size;
         const modalContainer = document.getElementById("um-modal-container");
 
         modalContainer.innerHTML = `
             <div class="um-modal-overlay" id="um-modal-overlay">
                 <div class="um-modal">
-                    <h2>Hapus ${count} Pengguna Terpilih?</h2>
+                    <h2>Nonaktifkan ${count} Pengguna Terpilih?</h2>
                     <p class="um-modal-desc">
-                        Sistem akan menghapus pengguna yang dipilih. Pengguna dengan status langganan premium aktif atau akun Anda sendiri akan dilewati demi keamanan.
+                        Pengguna terpilih akan dinonaktifkan sementara (Suspended) tanpa menghapus data akun. Akun Anda sendiri akan dilewati otomatis demi keamanan.
                     </p>
+
+                    <div class="um-form-group">
+                        <label for="um-bulk-suspend-reason">Alasan Penonaktifan</label>
+                        <textarea id="um-bulk-suspend-reason" class="um-form-input" rows="2" maxlength="500"></textarea>
+                    </div>
 
                     <div class="um-modal-actions">
                         <button type="button" class="um-btn-cancel" id="um-modal-cancel">Batal</button>
-                        <button type="button" class="um-btn-danger" id="um-btn-confirm-bulk-delete">Hapus Semua Terpilih</button>
+                        <button type="button" class="um-btn-danger" id="um-btn-confirm-bulk-suspend">Nonaktifkan Semua</button>
                     </div>
                 </div>
             </div>
@@ -1107,33 +1173,44 @@ export function frontManajemenUser() {
             modalContainer.innerHTML = "";
         });
 
-        document.getElementById("um-btn-confirm-bulk-delete").addEventListener("click", () => {
-            let deletedCount = 0;
-            let skippedCount = 0;
-
-            const idsToDelete = Array.from(selectedUserIds);
-            idsToDelete.forEach(id => {
-                const user = allUsers.find(u => u.id === id);
-                if (user) {
-                    if (isSelf(user) || user.is_premium) {
-                        skippedCount++;
-                    } else {
-                        allUsers = allUsers.filter(u => u.id !== id);
-                        deletedCount++;
-                    }
-                }
+        document.getElementById("um-btn-confirm-bulk-suspend").addEventListener("click", async () => {
+            const adminId = Number(localStorage.getItem("comicid_user_id") || 0);
+            const reason = (document.getElementById("um-bulk-suspend-reason")?.value || "").trim();
+            const ids = Array.from(selectedUserIds).filter(id => {
+                const u = allUsers.find(item => item.id === id);
+                return u && !isSelf(u);
             });
 
-            selectedUserIds.clear();
-            modalContainer.innerHTML = "";
-
-            if (deletedCount > 0) {
-                showToast(`${deletedCount} pengguna berhasil dihapus. ${skippedCount > 0 ? `(${skippedCount} dilewati karena premium/akun sendiri)` : ""}`, "success");
-            } else {
-                showToast(`Tidak ada pengguna yang dihapus (${skippedCount} dilewati karena premium/akun sendiri)`, "error");
+            if (ids.length === 0) {
+                showToast("Tidak ada pengguna yang dapat dinonaktifkan (akun sendiri dilewati).", "error");
+                modalContainer.innerHTML = "";
+                return;
             }
 
-            renderTable();
+            try {
+                const apiBase = window.location.origin.startsWith("http") ? "" : "http://localhost:8080";
+                const res = await fetch(`${apiBase}/api/admin/users/status`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        ids,
+                        admin_id: adminId,
+                        is_active: false,
+                        reason
+                    })
+                });
+                const json = await res.json().catch(() => ({}));
+                selectedUserIds.clear();
+                modalContainer.innerHTML = "";
+                if (res.ok && json.success) {
+                    showToast(json.message || `${ids.length} pengguna dinonaktifkan.`, "success");
+                    fetchUsers();
+                } else {
+                    showToast(json.message || json.error || "Gagal menonaktifkan pengguna terpilih.", "error");
+                }
+            } catch {
+                showToast("Gagal terhubung ke server backend.", "error");
+            }
         });
     }
 
@@ -1238,9 +1315,9 @@ export function frontManajemenUser() {
         btnBulkRole.addEventListener("click", openBulkRoleModal);
     }
 
-    const btnBulkDelete = document.getElementById("um-bulk-delete");
-    if (btnBulkDelete) {
-        btnBulkDelete.addEventListener("click", openBulkDeleteModal);
+    const btnBulkSuspend = document.getElementById("um-bulk-suspend");
+    if (btnBulkSuspend) {
+        btnBulkSuspend.addEventListener("click", openBulkSuspendModal);
     }
 
     const btnBulkCancel = document.getElementById("um-bulk-cancel");

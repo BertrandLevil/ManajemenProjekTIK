@@ -150,6 +150,65 @@ func ensureKomikPremiumSchema(conn *sql.DB) {
 	}
 }
 
+func ensureKomikActiveSchema(conn *sql.DB) {
+	if conn == nil {
+		return
+	}
+
+	var count int
+	err := conn.QueryRow(
+		`SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+		 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'komik' AND COLUMN_NAME = 'is_active'`,
+	).Scan(&count)
+	if err != nil {
+		LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal memeriksa kolom komik.is_active: %v", err)
+		return
+	}
+	if count > 0 {
+		return
+	}
+	if _, err := conn.Exec(`ALTER TABLE komik ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1`); err != nil {
+		LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom komik.is_active: %v", err)
+		return
+	}
+	LogStatus("DatabaseConnection", "EnsureSchema", "SUCCESS", "Kolom komik.is_active ditambahkan; komik lama tetap aktif")
+}
+
+func ensurePenggunaActiveSchema(conn *sql.DB) {
+	if conn == nil {
+		return
+	}
+	colExists := func(col string) bool {
+		var count int
+		if err := conn.QueryRow(
+			`SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+			 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pengguna' AND COLUMN_NAME = ?`,
+			col,
+		).Scan(&count); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal memeriksa kolom pengguna.%s: %v", col, err)
+			return true
+		}
+		return count > 0
+	}
+	if !colExists("is_active") {
+		if _, err := conn.Exec(`ALTER TABLE pengguna ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom pengguna.is_active: %v", err)
+		} else {
+			LogStatus("DatabaseConnection", "EnsureSchema", "SUCCESS", "Kolom pengguna.is_active ditambahkan; pengguna lama tetap aktif")
+		}
+	}
+	if !colExists("suspend_reason") {
+		if _, err := conn.Exec(`ALTER TABLE pengguna ADD COLUMN suspend_reason VARCHAR(500) DEFAULT NULL`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom pengguna.suspend_reason: %v", err)
+		}
+	}
+	if !colExists("suspended_at") {
+		if _, err := conn.Exec(`ALTER TABLE pengguna ADD COLUMN suspended_at DATETIME DEFAULT NULL`); err != nil {
+			LogStatus("DatabaseConnection", "EnsureSchema", "WARN", "Gagal menambah kolom pengguna.suspended_at: %v", err)
+		}
+	}
+}
+
 func ensureAdBannerSchema(conn *sql.DB) {
 	if conn == nil {
 		return
@@ -225,6 +284,8 @@ func ensureAdBannerSchema(conn *sql.DB) {
 func ensureAllSchemas(conn *sql.DB) {
 	ensureKomikVerificationSchema(conn)
 	ensureKomikPremiumSchema(conn)
+	ensureKomikActiveSchema(conn)
+	ensurePenggunaActiveSchema(conn)
 	ensureTransaksiSchema(conn)
 	ensureRoyaltySchema(conn)
 	ensureAdBannerSchema(conn)

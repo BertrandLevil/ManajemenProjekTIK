@@ -55,11 +55,13 @@ Implementasi backend ComicID menggunakan bahasa pemrograman **Go (Golang)** yang
   - `GET /api/comics/detail`: Detail lengkap komik beserta bab dan kategorinya.
   - `POST /api/comics`: Tambah komik baru oleh Kreator/Author.
   - `PUT /api/comics/detail`: Update metadata komik.
-  - `DELETE /api/comics/detail`: Hapus komik.
+  - `POST /api/comics/status`: Aktifkan/nonaktifkan komik milik kreator tanpa menghapus komik maupun chapter; body memuat `id`, `creator_id`, dan `is_active`.
+  - `DELETE /api/comics/detail`: Tidak diizinkan (405); komik harus dinonaktifkan melalui endpoint status.
+  - Daftar publik dan rekomendasi hanya menampilkan komik aktif; `GET /api/comics?creator_id=...` menyertakan seluruh komik milik kreator untuk dikelola; `GET /api/comics/detail` tetap menyertakan `is_active` agar pembaca melihat status Nonaktif.
   - `POST /api/comics/verify`: Admin memverifikasi kelayakan komik.
   - `GET /api/comics/stats`: Statistik komik atau kreator.
 - **Bab / Chapter**:
-  - `GET /api/chapters`: Daftar bab per komik.
+  - `GET /api/chapters`: Daftar bab per komik aktif; kreator pemilik dapat menyertakan `creator_id` untuk mengelola chapter komik nonaktif.
   - `GET /api/chapters/detail`: Detail dan konten bab komik.
   - `POST /api/chapters`: Tambah chapter baru.
   - `PUT /api/chapters/detail`: Update data bab.

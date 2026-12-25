@@ -80,13 +80,16 @@ func main() {
 	mux.HandleFunc("/api/recommendations", rekomendasiCtrl.Handler())
 
 	mux.HandleFunc("/api/user/profile", UserProfileHttpHandler(userCtrl))
+	mux.HandleFunc("/api/user/status", UserStatusHttpHandler(userCtrl))
 	mux.HandleFunc("/api/user/avatar", ProfileAvatarHttpHandler(profilCtrl))
 	mux.HandleFunc("/api/admin/users", AdminUsersHttpHandler(userCtrl))
+	mux.HandleFunc("/api/admin/users/status", AdminUsersStatusHttpHandler(userCtrl))
 	mux.HandleFunc("/api/creator-requests", PengajuanKreatorHttpHandler(pengajuanCtrl))
 	mux.HandleFunc("/api/creator-upgrades", UpgradeKreatorHttpHandler(pengajuanCtrl))
 
 	mux.HandleFunc("/api/comics", ComicsHttpHandler(komikCtrl))
 	mux.HandleFunc("/api/comics/detail", ComicsDetailHttpHandler(komikCtrl))
+	mux.HandleFunc("/api/comics/status", ComicsStatusHttpHandler(komikCtrl))
 	mux.HandleFunc("/api/comics/verify", ComicsVerifyHttpHandler(komikCtrl))
 	mux.HandleFunc("/api/comics/stats", ComicsStatsHttpHandler(komikCtrl))
 	mux.HandleFunc("/api/comics/views", ComicViewsHttpHandler(viewsCtrl))

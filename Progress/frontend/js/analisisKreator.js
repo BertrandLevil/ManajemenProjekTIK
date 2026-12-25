@@ -547,7 +547,7 @@ async function loadCreatorDashboardData(creatorId, startDate, endDate, selectedC
             const [statsRes, viewsRes, chaptersRes, reviewsRes] = await Promise.all([
                 fetchJsonSafe(`${apiBase}/api/comics/stats?comic_id=${comic.id}`),
                 fetchJsonSafe(`${apiBase}/api/comics/views?comic_id=${comic.id}`),
-                fetchJsonSafe(`${apiBase}/api/chapters?comic_id=${comic.id}`),
+                fetchJsonSafe(`${apiBase}/api/chapters?comic_id=${comic.id}&creator_id=${encodeURIComponent(creatorId)}`),
                 fetchJsonSafe(`${apiBase}/api/reviews?comic_id=${comic.id}`)
             ]);
 

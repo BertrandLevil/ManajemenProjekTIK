@@ -15,6 +15,7 @@ const ICONS = {
     edit: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>`,
     trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>`,
     eye: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`,
+    eyeOff: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18"></path><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path><path d="M9.9 5.2A11 11 0 0 1 12 5c7 0 11 7 11 7a17 17 0 0 1-3.1 3.9"></path><path d="M6.6 6.6C3.6 8.3 1 12 1 12s4 7 11 7c1 0 2-.2 2.9-.5"></path></svg>`,
     pen: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`,
     lock: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`,
     shieldCheck: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
@@ -300,6 +301,9 @@ export function frontManajemenDataKomik() {
                     </button>
                     <button type="button" class="mk-tab-btn" data-status="end">
                         End <span class="mk-tab-badge" id="tab-count-end">0</span>
+                    </button>
+                    <button type="button" class="mk-tab-btn" data-status="inactive">
+                        Nonaktif <span class="mk-tab-badge" id="tab-count-inactive">0</span>
                     </button>
                 </nav>
 
@@ -682,7 +686,7 @@ export function frontManajemenDataKomik() {
     }
 
     async function loadChapters(comicId) {
-        const response = await fetch(`${apiBase}/api/chapters?comic_id=${encodeURIComponent(comicId)}`);
+        const response = await fetch(`${apiBase}/api/chapters?comic_id=${encodeURIComponent(comicId)}&creator_id=${encodeURIComponent(creatorId)}`);
         const result = await response.json();
 
         if (!response.ok || !result.success) {
@@ -733,10 +737,15 @@ export function frontManajemenDataKomik() {
             new: 0,
             ongoing: 0,
             hiatus: 0,
-            end: 0
+            end: 0,
+            inactive: 0
         };
 
         myComics.forEach(c => {
+            if (!c.isActive) {
+                counts.inactive += 1;
+                return;
+            }
             const key = normalizeStatusKey(c.status);
             counts[key] += 1;
         });
@@ -768,6 +777,7 @@ export function frontManajemenDataKomik() {
         document.getElementById("tab-count-ongoing").textContent = counts.ongoing;
         document.getElementById("tab-count-hiatus").textContent = counts.hiatus;
         document.getElementById("tab-count-end").textContent = counts.end;
+        document.getElementById("tab-count-inactive").textContent = counts.inactive;
     }
 
     function renderLoadingSkeleton() {
@@ -920,7 +930,7 @@ export function frontManajemenDataKomik() {
                                             </div>
                                         </td>
                                         <td><span class="mk-badge mk-badge-category">${escapeHTML(comic.category || "-")}</span></td>
-                                        <td><span class="mk-badge mk-badge-status ${getStatusBadgeClass(comic.status)}">${escapeHTML(comic.status)}</span></td>
+                                        <td><span class="mk-badge ${comic.isActive ? `mk-badge-status ${getStatusBadgeClass(comic.status)}` : "mk-badge-inactive"}">${escapeHTML(comic.isActive ? comic.status : "Nonaktif")}</span></td>
                                         <td>
                                             <span class="mk-verif-badge ${verif.cls}" ${verifNote ? `title="${escapeHTML(verifNote)}"` : ""}>
                                                 ${verif.icon} ${verif.label}
@@ -951,8 +961,14 @@ export function frontManajemenDataKomik() {
                                                 <a class="mk-btn mk-btn-sm" href="analisisKreator.html?comic_id=${encodeURIComponent(comic.id)}" title="Analisis komik">
                                                     ${ICONS.chart}
                                                 </a>
-                                                <button type="button" class="mk-btn mk-btn-sm mk-btn-danger" data-action="delete" data-comic-id="${escapeHTML(comic.id)}" title="Hapus komik">
-                                                    ${ICONS.trash}
+                                                <button
+                                                    type="button"
+                                                    class="mk-btn mk-btn-sm ${comic.isActive ? "mk-btn-danger" : "mk-btn-success"}"
+                                                    data-action="toggle-active"
+                                                    data-comic-id="${escapeHTML(comic.id)}"
+                                                    title="${comic.isActive ? "Nonaktifkan komik" : "Aktifkan komik"}"
+                                                >
+                                                    ${comic.isActive ? ICONS.eyeOff : ICONS.eye}
                                                 </button>
                                             </div>
                                         </td>
@@ -983,6 +999,7 @@ export function frontManajemenDataKomik() {
                                 <div class="mk-cover-badges">
                                     <span class="mk-badge mk-badge-category">${escapeHTML(comic.category || "Komik")}</span>
                                     <span class="mk-badge mk-badge-status ${getStatusBadgeClass(comic.status)}">${escapeHTML(comic.status)}</span>
+                                    ${!comic.isActive ? `<span class="mk-badge mk-badge-inactive">Nonaktif</span>` : ""}
                                 </div>
                             </div>
 
@@ -1047,23 +1064,23 @@ export function frontManajemenDataKomik() {
                                             data-action="edit"
                                             data-comic-id="${escapeHTML(comic.id)}"
                                         >
-                                            ${ICONS.edit} Edit
+                                            ${ICONS.edit}<span>Edit</span>
                                         </button>
                                         <a
                                             class="mk-btn mk-btn-sm"
                                             href="analisisKreator.html?comic_id=${encodeURIComponent(comic.id)}"
                                         >
-                                            ${ICONS.chart} Analisis
+                                            ${ICONS.chart}<span>Analisis</span>
                                         </a>
-                                        <button
-                                            type="button"
-                                            class="mk-btn mk-btn-sm mk-btn-danger"
-                                            data-action="delete"
-                                            data-comic-id="${escapeHTML(comic.id)}"
-                                        >
-                                            ${ICONS.trash} Hapus
-                                        </button>
                                     </div>
+                                    <button
+                                        type="button"
+                                        class="mk-btn mk-btn-sm ${comic.isActive ? "mk-btn-danger" : "mk-btn-success"}"
+                                        data-action="toggle-active"
+                                        data-comic-id="${escapeHTML(comic.id)}"
+                                    >
+                                        ${comic.isActive ? `${ICONS.eyeOff}<span>Nonaktifkan Komik</span>` : `${ICONS.eye}<span>Aktifkan Komik</span>`}
+                                    </button>
                                 </div>
                             </div>
                         </article>
@@ -1085,7 +1102,9 @@ export function frontManajemenDataKomik() {
 
             const statusKey = normalizeStatusKey(comic.status);
             const filterStatusKey = statusFilterValue === "all" ? "all" : normalizeStatusKey(statusFilterValue);
-            const matchesStatus = filterStatusKey === "all" || statusKey === filterStatusKey;
+            const matchesStatus = filterStatusKey === "inactive"
+                ? !comic.isActive
+                : filterStatusKey === "all" || (comic.isActive && statusKey === filterStatusKey);
 
             const cat = String(comic.category || "").toLowerCase();
             const matchesCategory = selectedCategory === "all" || cat === selectedCategory;
@@ -1120,7 +1139,7 @@ export function frontManajemenDataKomik() {
         filterComics();
     }
 
-    async function deleteComic(comicId) {
+    async function toggleComicActiveStatus(comicId) {
         comicId = Number(comicId);
         const comic = myComics.find(item => Number(item.id) === comicId && Number(item.creatorId) === Number(creatorId));
 
@@ -1129,32 +1148,45 @@ export function frontManajemenDataKomik() {
             return;
         }
 
+        const nextIsActive = !comic.isActive;
         const confirmed = await showConfirmModal(
-            "Hapus Komik?",
-            `Apakah kamu yakin ingin menghapus komik "${comic.title}"?\n\nSemua chapter dan halaman chapter komik ini juga akan dihapus permanen.`
+            nextIsActive ? "Aktifkan Komik?" : "Nonaktifkan Komik?",
+            nextIsActive
+                ? `Aktifkan kembali komik "${comic.title}" agar dapat ditampilkan dan dibaca kembali oleh pengguna?`
+                : `Nonaktifkan komik "${comic.title}"? Komik akan disembunyikan dari katalog dan tidak dapat dibaca (termasuk oleh anggota Premium), tetapi bookmark, histori, dan chapter tetap tersimpan.`,
+            nextIsActive ? "Aktifkan" : "Nonaktifkan"
         );
 
         if (!confirmed) return;
 
         try {
-            const response = await fetch(`${apiBase}/api/comics/detail?id=${encodeURIComponent(comicId)}`, {
-                method: "DELETE"
+            const response = await fetch(`${apiBase}/api/comics/status`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    id: comicId,
+                    creator_id: creatorId,
+                    is_active: nextIsActive
+                })
             });
             const apiResult = await response.json();
 
             if (!response.ok || !apiResult.success) {
-                throw new Error(apiResult.message || "Gagal menghapus komik dari database.");
+                throw new Error(apiResult.message || "Gagal mengubah status komik.");
             }
 
-            myComics = myComics.filter(item => Number(item.id) !== comicId);
-            allComics = allComics.filter(item => Number(item.id) !== comicId);
-            allChapters = allChapters.filter(chapter => Number(chapter.comicId) !== comicId);
+            myComics = myComics.map(item =>
+                Number(item.id) === comicId ? { ...item, isActive: nextIsActive } : item
+            );
+            allComics = allComics.map(item =>
+                Number(item.id) === comicId ? { ...item, isActive: nextIsActive } : item
+            );
 
             filterComics();
-            showToast(`Komik "${comic.title}" berhasil dihapus.`, "success");
+            showToast(`Komik "${comic.title}" berhasil ${nextIsActive ? "diaktifkan" : "dinonaktifkan"}.`, "success");
         } catch (error) {
-            console.error("Gagal menghapus komik:", error);
-            showToast("Penghapusan komik gagal: " + error.message, "error");
+            console.error("Gagal mengubah status komik:", error);
+            showToast("Perubahan status komik gagal: " + error.message, "error");
         }
     }
 
@@ -1990,7 +2022,7 @@ export function frontManajemenDataKomik() {
         const comicId = Number(button.dataset.comicId);
         if (button.dataset.action === "edit") openEditForm(comicId);
         if (button.dataset.action === "chapter") openChapterManager(comicId);
-        if (button.dataset.action === "delete") deleteComic(comicId);
+        if (button.dataset.action === "toggle-active") toggleComicActiveStatus(comicId);
         if (button.dataset.action === "resubmit") resubmitComic(comicId);
     });
 
@@ -2023,7 +2055,7 @@ export function frontManajemenDataKomik() {
         renderLoadingSkeleton();
 
         try {
-            const response = await fetch(`${apiBase}/api/comics`);
+            const response = await fetch(`${apiBase}/api/comics?creator_id=${encodeURIComponent(creatorId)}`);
             if (!response.ok) {
                 throw new Error("Gagal mengambil data komik dari backend.");
             }
@@ -2062,6 +2094,7 @@ export function frontManajemenDataKomik() {
                     description: apiComic.deskripsi ?? apiComic.description ?? "",
                     cover: apiComic.cover || cached.cover || "",
                     color: apiComic.color || cached.color || "#8b5cf6",
+                    isActive: apiComic.is_active !== false,
                     chapter: Number(apiComic.total_chapters ?? 0),
                     rating: Number(apiComic.rating_rata_rata ?? apiComic.rating ?? 0),
                     isPremium: Boolean(apiComic.is_premium),

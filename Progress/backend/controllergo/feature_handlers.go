@@ -3,12 +3,34 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
 )
+
+func guardUserActive(w http.ResponseWriter, userId int) bool {
+	if userId <= 0 {
+		return true
+	}
+	active, reason, err := NewUserController().CheckUserActive(userId)
+	if err != nil {
+		return true
+	}
+	if !active {
+		suspErr := &AccountSuspendedError{Reason: reason}
+		sendJSON(w, http.StatusForbidden, map[string]interface{}{
+			"success":           false,
+			"account_suspended": true,
+			"reason":            strings.TrimSpace(reason),
+			"message":           suspErr.Error(),
+		})
+		return false
+	}
+	return true
+}
 
 func CategoriesHttpHandler(ctrl *KategoriController) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -144,7 +166,8 @@ func ChaptersHttpHandler(ctrl *BabController) http.HandlerFunc {
 				sendJSONError(w, http.StatusBadRequest, "comic_id wajib diisi.")
 				return
 			}
-			list, err := ctrl.GetBabByKomik(comicId)
+			creatorId, _ := strconv.Atoi(r.URL.Query().Get("creator_id"))
+			list, err := ctrl.GetBabByKomik(comicId, creatorId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -276,6 +299,9 @@ func ComicsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if creatorId <= 0 {
 				creatorId = req.IdKreator
 			}
+			if !guardUserActive(w, creatorId) {
+				return
+			}
 			newId, err := ctrl.Post(creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.IsPremium, req.FreeChapters)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
@@ -343,6 +369,9 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if creatorId <= 0 {
 				creatorId = req.IdKreator
 			}
+			if !guardUserActive(w, creatorId) {
+				return
+			}
 			updatePremium := req.IsPremium != nil || req.FreeChapters != nil
 			isPrem := false
 			if req.IsPremium != nil {
@@ -359,15 +388,57 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			}
 			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Komik berhasil diperbarui."})
 		} else if r.Method == http.MethodDelete {
-			ok, err := ctrl.Hapus_Komik(id)
-			if err != nil {
-				sendJSONError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Komik berhasil dihapus."})
+			sendJSONError(w, http.StatusMethodNotAllowed, "Penghapusan komik permanen tidak tersedia. Gunakan fitur nonaktifkan komik.")
 		} else {
 			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 		}
+	}
+}
+
+func ComicsStatusHttpHandler(ctrl *KomikController) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setCORSHeaders(w)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method != http.MethodPost {
+			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
+			return
+		}
+
+		var req struct {
+			Id        int   `json:"id"`
+			CreatorId int   `json:"creator_id"`
+			IsActive  *bool `json:"is_active"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+			return
+		}
+		if req.Id <= 0 || req.CreatorId <= 0 || req.IsActive == nil {
+			sendJSONError(w, http.StatusBadRequest, "ID komik, ID kreator, dan status aktif wajib diisi.")
+			return
+		}
+		if !guardUserActive(w, req.CreatorId) {
+			return
+		}
+
+		ok, err := ctrl.SetKomikActiveStatus(req.Id, req.CreatorId, *req.IsActive)
+		if err != nil {
+			sendJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !ok {
+			sendJSONError(w, http.StatusNotFound, "Komik tidak ditemukan atau bukan milik kreator ini.")
+			return
+		}
+
+		message := "Komik berhasil dinonaktifkan."
+		if *req.IsActive {
+			message = "Komik berhasil diaktifkan."
+		}
+		sendJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": message})
 	}
 }
 
@@ -513,6 +584,9 @@ func ReviewsHttpHandler(ctrl *KomentarController) http.HandlerFunc {
 				Rating  float64 `json:"rating"`
 			}
 			_ = json.Unmarshal(body, &req)
+			if !guardUserActive(w, req.UserId) {
+				return
+			}
 			ok, err := ctrl.AddReview(req.UserId, req.ComicId, req.Comment, req.Rating)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
@@ -602,6 +676,9 @@ func BookmarksHttpHandler(ctrl *BookmarkHistoriController) http.HandlerFunc {
 				ComicId int `json:"comic_id"`
 			}
 			_ = json.Unmarshal(body, &req)
+			if !guardUserActive(w, req.UserId) {
+				return
+			}
 			ok, err := ctrl.AddBookmark(req.UserId, req.ComicId)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
@@ -650,6 +727,9 @@ func HistoryHttpHandler(ctrl *BookmarkHistoriController) http.HandlerFunc {
 				ChapterId int `json:"chapter_id"`
 			}
 			_ = json.Unmarshal(body, &req)
+			if !guardUserActive(w, req.UserId) {
+				return
+			}
 			ok, err := ctrl.AddHistori(req.UserId, req.ChapterId)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
@@ -720,6 +800,9 @@ func PaymentCheckoutHttpHandler(ctrl *ProsesPembayaranController) http.HandlerFu
 		method, validMethod := normalizePaymentMethod(req.PaymentMethod)
 		if !validMethod {
 			sendJSONError(w, http.StatusBadRequest, "Metode pembayaran tidak didukung.")
+			return
+		}
+		if !guardUserActive(w, req.UserId) {
 			return
 		}
 
@@ -927,6 +1010,9 @@ func UserProfileHttpHandler(ctrl *UserController) http.HandlerFunc {
 			if req.Id <= 0 {
 				req.Id = req.UserId
 			}
+			if !guardUserActive(w, req.Id) {
+				return
+			}
 			ok, err := ctrl.UpdateProfile(req.Id, req.Username, req.Email, req.Password)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
@@ -936,6 +1022,40 @@ func UserProfileHttpHandler(ctrl *UserController) http.HandlerFunc {
 		} else {
 			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 		}
+	}
+}
+
+func UserStatusHttpHandler(ctrl *UserController) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setCORSHeaders(w)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method != http.MethodGet {
+			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
+			return
+		}
+		idStr := r.URL.Query().Get("user_id")
+		if idStr == "" {
+			idStr = r.URL.Query().Get("id")
+		}
+		userId, _ := strconv.Atoi(idStr)
+		if userId <= 0 {
+			sendJSONError(w, http.StatusBadRequest, "Parameter user_id wajib diisi.")
+			return
+		}
+		active, reason, err := ctrl.CheckUserActive(userId)
+		if err != nil {
+			sendJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		sendJSON(w, http.StatusOK, map[string]interface{}{
+			"success":           true,
+			"is_active":         active,
+			"account_suspended": !active,
+			"reason":            strings.TrimSpace(reason),
+		})
 	}
 }
 
@@ -990,21 +1110,102 @@ func AdminUsersHttpHandler(ctrl *UserController) http.HandlerFunc {
 			}
 			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Data pengguna berhasil diperbarui."})
 		} else if r.Method == http.MethodDelete {
-			idStr := r.URL.Query().Get("id")
-			id, _ := strconv.Atoi(idStr)
-			if id <= 0 {
-				sendJSONError(w, http.StatusBadRequest, "Parameter id wajib diisi.")
-				return
-			}
-			ok, err := ctrl.DeleteUserByAdmin(id)
-			if err != nil {
-				sendJSONError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Pengguna berhasil dihapus."})
+			sendJSONError(w, http.StatusMethodNotAllowed, "Penghapusan akun permanen tidak tersedia. Gunakan fitur nonaktifkan (suspend) akun.")
 		} else {
 			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
 		}
+	}
+}
+
+func AdminUsersStatusHttpHandler(ctrl *UserController) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setCORSHeaders(w)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method != http.MethodPost {
+			sendJSONError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan.")
+			return
+		}
+
+		var req struct {
+			Id            int    `json:"id"`
+			Ids           []int  `json:"ids"`
+			AdminId       int    `json:"admin_id"`
+			IsActive      *bool  `json:"is_active"`
+			Reason        string `json:"reason"`
+			SuspendComics bool   `json:"suspend_comics"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+			return
+		}
+		if req.IsActive == nil {
+			sendJSONError(w, http.StatusBadRequest, "Status aktif (is_active) wajib diisi.")
+			return
+		}
+
+		targets := make([]int, 0, len(req.Ids)+1)
+		if req.Id > 0 {
+			targets = append(targets, req.Id)
+		}
+		for _, id := range req.Ids {
+			if id > 0 {
+				targets = append(targets, id)
+			}
+		}
+		if len(targets) == 0 {
+			sendJSONError(w, http.StatusBadRequest, "ID pengguna wajib diisi.")
+			return
+		}
+
+		updated := 0
+		skipped := 0
+		totalComics := 0
+		for _, tid := range targets {
+			ok, comicsCount, err := ctrl.SetUserActiveStatus(tid, req.AdminId, *req.IsActive, req.Reason, req.SuspendComics)
+			if err != nil {
+				if errors.Is(err, ErrSelfSuspend) {
+					if len(targets) == 1 {
+						sendJSONError(w, http.StatusBadRequest, err.Error())
+						return
+					}
+					skipped++
+					continue
+				}
+				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if ok {
+				updated++
+				totalComics += comicsCount
+			} else {
+				skipped++
+			}
+		}
+
+		if len(targets) == 1 && updated == 0 {
+			sendJSONError(w, http.StatusNotFound, "Pengguna tidak ditemukan.")
+			return
+		}
+
+		msg := "Akun pengguna berhasil dinonaktifkan (suspended)."
+		if *req.IsActive {
+			msg = "Akun pengguna berhasil diaktifkan kembali."
+		} else if totalComics > 0 {
+			msg = fmt.Sprintf("%d akun dinonaktifkan (%d komik kreator ikut dinonaktifkan).", updated, totalComics)
+		} else if len(targets) > 1 {
+			msg = fmt.Sprintf("%d akun dinonaktifkan.", updated)
+		}
+
+		sendJSON(w, http.StatusOK, map[string]interface{}{
+			"success":         true,
+			"message":         msg,
+			"updated":         updated,
+			"skipped":         skipped,
+			"affected_comics": totalComics,
+		})
 	}
 }
 

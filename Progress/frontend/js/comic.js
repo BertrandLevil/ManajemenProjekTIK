@@ -88,6 +88,25 @@ export async function frontComicDetail() {
         return;
     }
 
+    if (comic.isActive === false) {
+        app.innerHTML = `
+            ${header()}
+            <main class="comic-detail-container">
+                <section class="detail-section" style="text-align:center; padding:2.5rem 1.5rem;">
+                    <p class="detail-eyebrow" style="color:#fca5a5;">STATUS NONAKTIF</p>
+                    <h1>${escapeHTML(comic.title)} Sedang Dinonaktifkan</h1>
+                    <p style="color:var(--muted); max-width:520px; margin:0.65rem auto 1.35rem;">
+                        Komik ini sedang dinonaktifkan sementara sehingga tidak dapat dibaca saat ini (termasuk untuk anggota Premium). Bookmark dan riwayat bacamu tetap aman tersimpan.
+                    </p>
+                    <a href="home.html" class="detail-read-btn" style="display:inline-flex;">Kembali ke Beranda</a>
+                </section>
+            </main>
+        `;
+        setupSidebar();
+        updateThemeButton();
+        return;
+    }
+
     const isLoggedIn = localStorage.getItem("comicid_logged_in") === "true";
     const viewerRole = localStorage.getItem("comicid_logged_in_role");
     const viewerId = Number(localStorage.getItem("comicid_user_id") || 0);

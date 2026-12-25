@@ -234,6 +234,91 @@ export function setupSidebar() {
     });
 
     refreshSidebarProfile();
+    startActiveAccountMonitor();
+}
+
+function showSuspendedAccountModal(reason = "") {
+    if (document.getElementById("comicid-suspended-overlay")) return;
+
+    localStorage.removeItem("comicid_logged_in");
+    localStorage.removeItem("comicid_logged_in_email");
+    localStorage.removeItem("comicid_logged_in_role");
+    localStorage.removeItem("comicid_user_id");
+
+    const overlay = document.createElement("div");
+    overlay.id = "comicid-suspended-overlay";
+    overlay.style.cssText = [
+        "position:fixed",
+        "inset:0",
+        "z-index:99999",
+        "display:flex",
+        "align-items:center",
+        "justify-content:center",
+        "padding:20px",
+        "background:rgba(10,12,20,0.82)",
+        "backdrop-filter:blur(6px)"
+    ].join(";");
+
+    const cleanReason = String(reason || "").trim();
+    overlay.innerHTML = `
+        <div role="alertdialog" aria-modal="true" style="max-width:440px;width:100%;background:#181b28;border:1px solid rgba(239,68,68,0.45);border-radius:12px;padding:24px;color:#f8fafc;box-shadow:0 20px 50px rgba(0,0,0,0.45);text-align:center;">
+            <p style="margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:0.08em;color:#fca5a5;">AKUN DINONAKTIFKAN</p>
+            <h2 style="margin:0 0 10px;font-size:20px;">Sesi Anda Dihentikan</h2>
+            <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#cbd5e1;">
+                Akun Anda telah dinonaktifkan sementara oleh Admin.${cleanReason ? `<br><br><strong style="color:#fca5a5;">Alasan:</strong> ${escapeHTML(cleanReason)}` : ""}
+                <br><br>Silakan hubungi admin jika Anda merasa ini adalah kekeliruan.
+            </p>
+            <button type="button" id="comicid-suspended-ok" style="padding:10px 20px;border:0;border-radius:8px;background:#ef4444;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">
+                Mengerti & Kembali ke Login
+            </button>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    document.getElementById("comicid-suspended-ok")?.addEventListener("click", () => {
+        window.location.href = "login.html";
+    });
+}
+
+if (typeof window !== "undefined") {
+    window.comicidHandleSuspended = showSuspendedAccountModal;
+}
+
+async function checkActiveAccountStatus() {
+    if (localStorage.getItem("comicid_logged_in") !== "true") return;
+    const userId = Number.parseInt(localStorage.getItem("comicid_user_id") || "0", 10);
+    if (!userId) return;
+
+    const apiBase = window.location.protocol === "file:" || (window.location.port && window.location.port !== "8080")
+        ? "http://localhost:8080"
+        : "";
+
+    try {
+        const res = await fetch(`${apiBase}/api/user/status?user_id=${encodeURIComponent(userId)}`);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json && json.success && (json.account_suspended || json.is_active === false)) {
+            showSuspendedAccountModal(json.reason || "");
+        }
+    } catch {
+        // Offline / backend belum aktif; abaikan agar tidak mengganggu navigasi
+    }
+}
+
+function startActiveAccountMonitor() {
+    if (typeof window === "undefined") return;
+    if (localStorage.getItem("comicid_logged_in") !== "true") return;
+
+    checkActiveAccountStatus();
+
+    if (window.__comicidStatusMonitorStarted) return;
+    window.__comicidStatusMonitorStarted = true;
+
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+            checkActiveAccountStatus();
+        }
+    });
+    window.setInterval(checkActiveAccountStatus, 30000);
 }
 
 async function refreshSidebarProfile() {
@@ -251,6 +336,10 @@ async function refreshSidebarProfile() {
         const response = await fetch(`${apiBase}/api/user/profile?id=${userId}`);
         const result = await response.json();
         if (response.ok && result.success && result.data) {
+            if (result.data.is_active === false) {
+                showSuspendedAccountModal(result.data.suspend_reason || "");
+                return;
+            }
             const username = result.data.username || "";
             if (usernameElement && username) usernameElement.textContent = username;
             if (email && username) {

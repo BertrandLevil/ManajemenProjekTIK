@@ -166,6 +166,15 @@ export function frontLogin() {
       }
 
       if (!response.ok || !result.success) {
+        if (result.account_suspended) {
+          const reasonLine = result.reason
+            ? ` Alasan: ${result.reason}.`
+            : "";
+          showMessage(
+            `Akun Anda sedang dinonaktifkan sementara oleh Admin.${reasonLine} Silakan hubungi admin jika ini adalah kekeliruan.`
+          );
+          return;
+        }
         showMessage(result.message || "Gagal masuk ke akun.");
         return;
       }
