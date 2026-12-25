@@ -224,7 +224,7 @@ func TestControllerStatusSuite(t *testing.T) {
 	tracker.Run("pengguna terautentikasi dapat melakukan logout", func(a *AssertionTracker) {
 		req := httptest.NewRequest(http.MethodPost, "/api/logout", nil)
 		rec := httptest.NewRecorder()
-		userCtrl.LogoutHandler()(rec, req)
+		userCtrl.ProsesLogOut()(rec, req)
 		a.AssertEqual(http.StatusOK, rec.Code, "status 200")
 		var res map[string]interface{}
 		_ = json.Unmarshal(rec.Body.Bytes(), &res)
@@ -234,7 +234,7 @@ func TestControllerStatusSuite(t *testing.T) {
 	tracker.Run("logout menolak metode http selain post", func(a *AssertionTracker) {
 		req := httptest.NewRequest(http.MethodGet, "/api/logout", nil)
 		rec := httptest.NewRecorder()
-		userCtrl.LogoutHandler()(rec, req)
+		userCtrl.ProsesLogOut()(rec, req)
 		a.AssertEqual(http.StatusMethodNotAllowed, rec.Code, "status 405")
 	})
 
@@ -324,7 +324,7 @@ func TestControllerStatusSuite(t *testing.T) {
 		}
 		uniqueEmail := fmt.Sprintf("suspend_uji_%d@test.com", time.Now().UnixNano())
 		uniqueName := fmt.Sprintf("susp_%d", time.Now().UnixNano()%1000000)
-		okCreate, err := userCtrl.CreateUserByAdmin(uniqueName, uniqueEmail, "password123", "Kreator", false)
+		okCreate, err := userCtrl.TambahUser(uniqueName, uniqueEmail, "password123", "Kreator", false)
 		a.Assert(err == nil && okCreate, "akun uji berhasil dibuat")
 		if !okCreate {
 			return
@@ -335,10 +335,10 @@ func TestControllerStatusSuite(t *testing.T) {
 			a.Assert(false, "id akun uji tidak ditemukan")
 			return
 		}
-		comicId, _ := komikCtrl.CreateKomik(userId, fmt.Sprintf("KomikSusp_%d", time.Now().UnixNano()), uniqueName, "Sinopsis uji suspend kreator", "Studio", "Komik", "Action", "#8b5cf6", "New", "", nil)
+		comicId, _ := komikCtrl.SubmitDataKomik(userId, fmt.Sprintf("KomikSusp_%d", time.Now().UnixNano()), uniqueName, "Sinopsis uji suspend kreator", "Studio", "Komik", "Action", "#8b5cf6", "New", "", nil)
 		defer func() {
 			if comicId > 0 {
-				_, _ = komikCtrl.DeleteKomik(comicId)
+				_, _ = komikCtrl.HapusKomik(comicId)
 			}
 			_, _ = conn.Exec("DELETE FROM pengguna WHERE id_pengguna = ?", userId)
 		}()
@@ -360,7 +360,7 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.AssertEqual(http.StatusOK, recSusp.Code, "admin berhasil menonaktifkan akun")
 
 		if comicId > 0 {
-			c, _ := komikCtrl.GetKomikById(comicId)
+			c, _ := komikCtrl.Load(comicId)
 			a.Assert(c != nil && !c.IsActive, "komik kreator ikut dinonaktifkan saat suspend_comics=true")
 		}
 
@@ -469,7 +469,7 @@ func TestControllerStatusSuite(t *testing.T) {
 			var res map[string]interface{}
 			_ = json.Unmarshal(rec.Body.Bytes(), &res)
 			if idFloat, ok := res["id"].(float64); ok && idFloat > 0 {
-				_, _ = komikCtrl.DeleteKomik(int(idFloat))
+				_, _ = komikCtrl.HapusKomik(int(idFloat))
 			}
 		}
 	})
@@ -513,22 +513,22 @@ func TestControllerStatusSuite(t *testing.T) {
 		}
 
 		title := fmt.Sprintf("KomikUjiStatus_%d", time.Now().UnixNano())
-		comicId, err := komikCtrl.CreateKomik(creatorId, title, "Tester", "Sinopsis uji status aktif/nonaktif", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil)
+		comicId, err := komikCtrl.SubmitDataKomik(creatorId, title, "Tester", "Sinopsis uji status aktif/nonaktif", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil)
 		a.Assert(err == nil && comicId > 0, "komik uji berhasil dibuat")
 		if comicId <= 0 {
 			return
 		}
 		defer func() {
 			_, _ = conn.Exec("DELETE FROM bookmark WHERE id_komik = ?", comicId)
-			_, _ = komikCtrl.DeleteKomik(comicId)
+			_, _ = komikCtrl.HapusKomik(comicId)
 		}()
 		_, _ = conn.Exec("UPDATE komik SET verification_status = 'Approved' WHERE id = ?", comicId)
 
-		okBab, err := babCtrl.CreateBab(comicId, 1, "2026-01-01")
+		okBab, err := babCtrl.TambahBab(comicId, 1, "2026-01-01")
 		a.Assert(err == nil && okBab, "chapter uji berhasil dibuat")
 		var chapterId int
 		_ = conn.QueryRow("SELECT id_bab FROM bab WHERE id_komik = ? AND nomor_bab = 1 LIMIT 1", comicId).Scan(&chapterId)
-		_, _ = bookmarkCtrl.AddBookmark(creatorId, comicId)
+		_, _ = bookmarkCtrl.TambahBookmark(creatorId, comicId)
 
 		setStatus := func(targetCreator int, isActive bool) *httptest.ResponseRecorder {
 			body := fmt.Sprintf(`{"id":%d,"creator_id":%d,"is_active":%t}`, comicId, targetCreator, isActive)
@@ -545,11 +545,11 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.AssertEqual(http.StatusOK, setStatus(creatorId, false).Code, "kreator pemilik dapat menonaktifkan komik")
 
 		// Detail tetap mengembalikan komik dengan IsActive=false agar UI dapat menampilkan status Nonaktif
-		detail, err := komikCtrl.GetKomikById(comicId)
+		detail, err := komikCtrl.Load(comicId)
 		a.Assert(err == nil && detail != nil && !detail.IsActive, "detail komik menandai IsActive=false")
 
 		// Daftar publik menyembunyikan komik nonaktif
-		publicList, err := komikCtrl.GetAllKomikFiltered("", "", "", "Approved", 0)
+		publicList, err := komikCtrl.RequestKomikListFiltered("", "", "", "Approved", 0)
 		foundPublic := false
 		for _, item := range publicList {
 			if item.IdKomik == comicId {
@@ -559,7 +559,7 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(err == nil && !foundPublic, "komik nonaktif disembunyikan dari katalog publik")
 
 		// Daftar rekomendasi menyembunyikan komik nonaktif
-		recs, _, recErr := NewRekomendasiController().GetPersonalRecommendations(0, 20)
+		recs, _, recErr := NewRekomendasiController().RequestRecommendation(0, 20)
 		foundRec := false
 		for _, item := range recs {
 			if item.IdKomik == comicId {
@@ -569,7 +569,7 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(recErr == nil && !foundRec, "komik nonaktif disembunyikan dari rekomendasi")
 
 		// Daftar kreator tetap menampilkan komik nonaktif
-		creatorList, err := komikCtrl.GetAllKomikFiltered("", "", "", "all", creatorId)
+		creatorList, err := komikCtrl.RequestKomikListFiltered("", "", "", "all", creatorId)
 		foundCreator := false
 		for _, item := range creatorList {
 			if item.IdKomik == comicId && !item.IsActive {
@@ -579,7 +579,7 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(err == nil && foundCreator, "komik nonaktif tetap tampil di daftar kreator")
 
 		// Bookmark tetap menyimpan komik dengan IsActive=false
-		bms, err := bookmarkCtrl.GetBookmarks(creatorId)
+		bms, err := bookmarkCtrl.AmbilBookmark(creatorId)
 		foundBmInactive := false
 		for _, b := range bms {
 			if b.IdKomik == comicId && !b.IsActive {
@@ -589,9 +589,9 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(err == nil && foundBmInactive, "bookmark tetap menampilkan komik dengan IsActive=false")
 
 		// Daftar chapter publik kosong, daftar chapter kreator tetap ada
-		publicChapters, err := babCtrl.GetBabByKomik(comicId, 0)
+		publicChapters, err := babCtrl.AmbilBabByKomik(comicId, 0)
 		a.Assert(err == nil && len(publicChapters) == 0, "daftar chapter publik tidak menampilkan komik nonaktif")
-		creatorChapters, err := babCtrl.GetBabByKomik(comicId, creatorId)
+		creatorChapters, err := babCtrl.AmbilBabByKomik(comicId, creatorId)
 		a.Assert(err == nil && len(creatorChapters) == 1, "kreator pemilik tetap dapat melihat chapter komik nonaktif")
 
 		// Halaman chapter diblokir (403 inactive=true) untuk semua user termasuk premium & pemilik
@@ -609,7 +609,7 @@ func TestControllerStatusSuite(t *testing.T) {
 
 		// Aktifkan kembali komik
 		a.AssertEqual(http.StatusOK, setStatus(creatorId, true).Code, "kreator dapat mengaktifkan kembali komik")
-		reactivated, err := komikCtrl.GetKomikById(comicId)
+		reactivated, err := komikCtrl.Load(comicId)
 		a.Assert(err == nil && reactivated != nil && reactivated.IsActive, "komik kembali aktif setelah diaktifkan")
 	})
 
@@ -663,14 +663,14 @@ func TestControllerStatusSuite(t *testing.T) {
 		}
 
 		title := fmt.Sprintf("KomikUjiVerif_%d", time.Now().UnixNano())
-		newId, err := komikCtrl.CreateKomik(creatorId, title, "Tester", "Sinopsis uji verifikasi kelayakan komik", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil)
+		newId, err := komikCtrl.SubmitDataKomik(creatorId, title, "Tester", "Sinopsis uji verifikasi kelayakan komik", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil)
 		a.Assert(err == nil && newId > 0, "komik baru berhasil dibuat")
 		if newId <= 0 {
 			return
 		}
-		defer func() { _, _ = komikCtrl.DeleteKomik(newId) }()
+		defer func() { _, _ = komikCtrl.HapusKomik(newId) }()
 
-		created, err := komikCtrl.GetKomikById(newId)
+		created, err := komikCtrl.Load(newId)
 		a.Assert(err == nil && created != nil, "ambil komik baru")
 		if created != nil {
 			a.AssertEqual("Pending", created.VerificationStatus, "status default Pending")
@@ -683,17 +683,17 @@ func TestControllerStatusSuite(t *testing.T) {
 		ComicsVerifyHttpHandler(komikCtrl)(recRej, reqRej)
 		a.AssertEqual(http.StatusOK, recRej.Code, "admin menolak komik dengan alasan")
 
-		rejected, _ := komikCtrl.GetKomikById(newId)
+		rejected, _ := komikCtrl.Load(newId)
 		if rejected != nil {
 			a.AssertEqual("Rejected", rejected.VerificationStatus, "status menjadi Rejected")
 			a.AssertEqual("Cover belum diunggah", rejected.VerificationNote, "catatan penolakan tersimpan")
 		}
 
 		// Kreator update -> otomatis kembali Pending
-		okUpd, errUpd := komikCtrl.UpdateKomikWithResubmit(newId, creatorId, title+" Revisi", "Tester", "Sinopsis diperbaiki lengkap", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil, true)
+		okUpd, errUpd := komikCtrl.PerbaruiKomikDenganAjukanUlang(newId, creatorId, title+" Revisi", "Tester", "Sinopsis diperbaiki lengkap", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil, true)
 		a.Assert(errUpd == nil && okUpd, "kreator ajukan ulang komik")
 
-		resubmitted, _ := komikCtrl.GetKomikById(newId)
+		resubmitted, _ := komikCtrl.Load(newId)
 		if resubmitted != nil {
 			a.AssertEqual("Pending", resubmitted.VerificationStatus, "status kembali Pending setelah ajukan ulang")
 		}
@@ -705,7 +705,7 @@ func TestControllerStatusSuite(t *testing.T) {
 		ComicsVerifyHttpHandler(komikCtrl)(recApp, reqApp)
 		a.AssertEqual(http.StatusOK, recApp.Code, "admin menyetujui komik")
 
-		approved, _ := komikCtrl.GetKomikById(newId)
+		approved, _ := komikCtrl.Load(newId)
 		if approved != nil {
 			a.AssertEqual("Approved", approved.VerificationStatus, "status menjadi Approved")
 		}
@@ -726,15 +726,15 @@ func TestControllerStatusSuite(t *testing.T) {
 		}
 
 		title := fmt.Sprintf("KomikUjiPrem_%d", time.Now().UnixNano())
-		newId, err := komikCtrl.CreateKomikWithOptions(creatorId, title, "Tester", "Sinopsis komik premium", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil, true, 1)
+		newId, err := komikCtrl.SubmitDataKomikWithOptions(creatorId, title, "Tester", "Sinopsis komik premium", "Studio Uji", "Komik", "Action", "#8b5cf6", "New", "", nil, true, 1)
 		a.Assert(err == nil && newId > 0, "komik premium berhasil dibuat")
 		if newId <= 0 {
 			return
 		}
-		defer func() { _, _ = komikCtrl.DeleteKomik(newId) }()
+		defer func() { _, _ = komikCtrl.HapusKomik(newId) }()
 
-		_, _ = babCtrl.CreateBab(newId, 1, "2026-12-01")
-		_, _ = babCtrl.CreateBab(newId, 2, "2026-12-02")
+		_, _ = babCtrl.TambahBab(newId, 1, "2026-12-01")
+		_, _ = babCtrl.TambahBab(newId, 2, "2026-12-02")
 		var ch1Id, ch2Id int
 		_ = conn.QueryRow("SELECT id_bab FROM bab WHERE id_komik=? AND nomor_bab=1 LIMIT 1", newId).Scan(&ch1Id)
 		_ = conn.QueryRow("SELECT id_bab FROM bab WHERE id_komik=? AND nomor_bab=2 LIMIT 1", newId).Scan(&ch2Id)
@@ -1149,7 +1149,7 @@ func TestControllerStatusSuite(t *testing.T) {
 		AdminTransactionsHttpHandler(pembayaranCtrl)(recNoNote, reqNoNote)
 		a.AssertEqual(http.StatusBadRequest, recNoNote.Code, "tolak transaksi tanpa alasan wajib 400")
 
-		txId, err := pembayaranCtrl.Checkout(readerId, "QRIS")
+		txId, err := pembayaranCtrl.SubmitPayment(readerId, "QRIS")
 		a.Assert(err == nil && txId > 0, "checkout membuat transaksi")
 		if txId <= 0 {
 			return
@@ -1240,7 +1240,7 @@ func TestControllerStatusSuite(t *testing.T) {
 
 	tracker.Run("controller rekomendasi menolak pencarian komik serupa dengan id komik tidak valid", func(a *AssertionTracker) {
 		ctrl := NewRekomendasiController()
-		items, err := ctrl.GetSimilarComics(0, 4)
+		items, err := ctrl.AmbilKomikSerupa(0, 4)
 		a.Assert(items == nil, "hasil harus nil jika id komik <= 0")
 		a.Assert(err != nil, "harus mengembalikan error jika id komik <= 0")
 	})
@@ -1320,21 +1320,21 @@ func TestControllerStatusSuite(t *testing.T) {
 	// ==========================================
 	tracker.Run("controller profil menolak pengambilan avatar dengan id pengguna tidak valid", func(a *AssertionTracker) {
 		ctrl := NewProfilController()
-		res, err := ctrl.GetProfilePicture(0)
+		res, err := ctrl.AmbilFotoProfil(0)
 		a.Assert(err != nil, "harus return error jika id <= 0")
 		a.Assert(res == nil, "result harus nil")
 	})
 
 	tracker.Run("controller profil menolak penyimpanan foto profil dengan data kosong", func(a *AssertionTracker) {
 		ctrl := NewProfilController()
-		webPath, err := ctrl.SetProfilePicture(1, []byte{}, "image/jpeg")
+		webPath, err := ctrl.SimpanFotoProfil(1, []byte{}, "image/jpeg")
 		a.AssertEqual("", webPath, "harus kosong jika data foto kosong")
 		a.Assert(err != nil, "harus mengembalikan error")
 	})
 
 	tracker.Run("controller profil menolak penghapusan foto profil dengan id tidak valid", func(a *AssertionTracker) {
 		ctrl := NewProfilController()
-		ok, err := ctrl.DeleteProfilePicture(0)
+		ok, err := ctrl.HapusFotoProfil(0)
 		a.Assert(!ok, "harus gagal jika id <= 0")
 		a.Assert(err != nil, "harus return error")
 	})
@@ -1357,14 +1357,14 @@ func TestControllerStatusSuite(t *testing.T) {
 
 	tracker.Run("controller comic views menolak pencatatan view dengan id komik tidak valid", func(a *AssertionTracker) {
 		ctrl := NewComicViewsController()
-		ok, err := ctrl.RecordView(0, nil)
+		ok, err := ctrl.CatatViewKomik(0, nil)
 		a.Assert(!ok, "harus gagal jika comic id <= 0")
 		a.Assert(err != nil, "harus error jika comic id <= 0")
 	})
 
 	tracker.Run("controller comic views menolak pengambilan view dengan id komik tidak valid", func(a *AssertionTracker) {
 		ctrl := NewComicViewsController()
-		cnt, err := ctrl.GetComicViews(-1)
+		cnt, err := ctrl.AmbilTotalViewKomik(-1)
 		a.AssertEqual(0, cnt, "views count harus 0")
 		a.Assert(err != nil, "harus error jika id komik negatif")
 	})
@@ -1400,21 +1400,21 @@ func TestControllerStatusSuite(t *testing.T) {
 	// ==========================================
 	tracker.Run("controller pengajuan kreator menolak pengajuan dengan id pengguna tidak valid", func(a *AssertionTracker) {
 		ctrl := NewPengajuanKreatorController()
-		res, err := ctrl.SubmitPengajuan(0, "Saya ingin menerbitkan komik orisinal setiap minggu.", "3 tahun membuat komik indie")
+		res, err := ctrl.KirimPengajuan(0, "Saya ingin menerbitkan komik orisinal setiap minggu.", "3 tahun membuat komik indie")
 		a.Assert(res == nil, "result harus nil")
 		a.Assert(err != nil, "harus return error jika id pengguna <= 0")
 	})
 
 	tracker.Run("controller pengajuan kreator menolak alasan kurang dari 20 karakter", func(a *AssertionTracker) {
 		ctrl := NewPengajuanKreatorController()
-		res, err := ctrl.SubmitPengajuan(1, "Terlalu singkat", "Pengalaman")
+		res, err := ctrl.KirimPengajuan(1, "Terlalu singkat", "Pengalaman")
 		a.Assert(res == nil, "result harus nil")
 		a.Assert(err != nil, "harus menolak alasan singkat")
 	})
 
 	tracker.Run("controller pengajuan kreator menolak proses status selain approved atau rejected", func(a *AssertionTracker) {
 		ctrl := NewPengajuanKreatorController()
-		ok, err := ctrl.ProcessPengajuan(1, "InvalidStatus")
+		ok, err := ctrl.ProsesPengajuan(1, "InvalidStatus")
 		a.Assert(!ok, "harus gagal jika status tidak valid")
 		a.Assert(err != nil, "harus mengembalikan error status tidak valid")
 	})

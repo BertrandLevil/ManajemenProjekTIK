@@ -164,7 +164,7 @@ func (c *AdBannerController) isAdmin(adminID int) (bool, error) {
 	return role == "Admin", nil
 }
 
-func (c *AdBannerController) ListBanners(activeOnly bool, slot string) ([]AdBannerDTO, error) {
+func (c *AdBannerController) AmbilDaftarBanner(activeOnly bool, slot string) ([]AdBannerDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		return nil, err
@@ -238,7 +238,7 @@ func validateAdInput(input AdBannerInput) (AdBannerInput, error) {
 	return input, nil
 }
 
-func (c *AdBannerController) CreateBanner(adminID int, input AdBannerInput) (AdBannerDTO, error) {
+func (c *AdBannerController) TambahBanner(adminID int, input AdBannerInput) (AdBannerDTO, error) {
 	okAdmin, err := c.isAdmin(adminID)
 	if err != nil {
 		return AdBannerDTO{}, err
@@ -279,7 +279,7 @@ func (c *AdBannerController) CreateBanner(adminID int, input AdBannerInput) (AdB
 	return scanAdBanner(conn.QueryRow(adBannerSelectCols+`WHERE id = ?`, newID))
 }
 
-func (c *AdBannerController) UpdateBanner(adminID int, id int64, input AdBannerInput) (AdBannerDTO, error) {
+func (c *AdBannerController) PerbaruiBanner(adminID int, id int64, input AdBannerInput) (AdBannerDTO, error) {
 	okAdmin, err := c.isAdmin(adminID)
 	if err != nil {
 		return AdBannerDTO{}, err
@@ -325,7 +325,7 @@ func (c *AdBannerController) UpdateBanner(adminID int, id int64, input AdBannerI
 	return updated, scanErr
 }
 
-func (c *AdBannerController) DeleteBanner(adminID int, id int64) (bool, error) {
+func (c *AdBannerController) HapusBanner(adminID int, id int64) (bool, error) {
 	okAdmin, err := c.isAdmin(adminID)
 	if err != nil {
 		return false, err
@@ -352,7 +352,7 @@ func (c *AdBannerController) DeleteBanner(adminID int, id int64) (bool, error) {
 	return true, nil
 }
 
-func (c *AdBannerController) TrackBannerEvent(id int64, eventType string) error {
+func (c *AdBannerController) CatatEventBanner(id int64, eventType string) error {
 	if id <= 0 {
 		return ErrAdBadInput
 	}
@@ -384,7 +384,7 @@ func PublicAdsHttpHandler(ctrl *AdBannerController) http.HandlerFunc {
 
 		if r.Method == http.MethodGet {
 			slot := r.URL.Query().Get("slot")
-			list, err := ctrl.ListBanners(true, slot)
+			list, err := ctrl.AmbilDaftarBanner(true, slot)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -404,7 +404,7 @@ func PublicAdsHttpHandler(ctrl *AdBannerController) http.HandlerFunc {
 				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
 				return
 			}
-			if err := ctrl.TrackBannerEvent(req.ID, req.Event); err != nil {
+			if err := ctrl.CatatEventBanner(req.ID, req.Event); err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
 			}
@@ -436,7 +436,7 @@ func AdminAdsHttpHandler(ctrl *AdBannerController) http.HandlerFunc {
 				sendJSONError(w, http.StatusForbidden, ErrAdUnauthorized.Error())
 				return
 			}
-			list, err := ctrl.ListBanners(false, "")
+			list, err := ctrl.AmbilDaftarBanner(false, "")
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -454,7 +454,7 @@ func AdminAdsHttpHandler(ctrl *AdBannerController) http.HandlerFunc {
 				sendJSONError(w, http.StatusBadRequest, "Format JSON tidak valid.")
 				return
 			}
-			created, err := ctrl.CreateBanner(req.AdminID, req.AdBannerInput)
+			created, err := ctrl.TambahBanner(req.AdminID, req.AdBannerInput)
 			if err != nil {
 				sendAdError(w, err)
 				return
@@ -480,7 +480,7 @@ func AdminAdsHttpHandler(ctrl *AdBannerController) http.HandlerFunc {
 			if req.ID <= 0 {
 				req.ID, _ = strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
 			}
-			updated, err := ctrl.UpdateBanner(req.AdminID, req.ID, req.AdBannerInput)
+			updated, err := ctrl.PerbaruiBanner(req.AdminID, req.ID, req.AdBannerInput)
 			if err != nil {
 				sendAdError(w, err)
 				return
@@ -494,7 +494,7 @@ func AdminAdsHttpHandler(ctrl *AdBannerController) http.HandlerFunc {
 		case http.MethodDelete:
 			id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
 			adminID, _ := strconv.Atoi(r.URL.Query().Get("admin_id"))
-			ok, err := ctrl.DeleteBanner(adminID, id)
+			ok, err := ctrl.HapusBanner(adminID, id)
 			if err != nil {
 				sendAdError(w, err)
 				return

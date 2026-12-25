@@ -15,7 +15,7 @@ func guardUserActive(w http.ResponseWriter, userId int) bool {
 	if userId <= 0 {
 		return true
 	}
-	active, reason, err := NewUserController().CheckUserActive(userId)
+	active, reason, err := NewUserController().CekStatusAktifUser(userId)
 	if err != nil {
 		return true
 	}
@@ -44,7 +44,7 @@ func CategoriesHttpHandler(ctrl *KategoriController) http.HandlerFunc {
 			typeFilter := r.URL.Query().Get("type")
 			activeOnly := strings.EqualFold(r.URL.Query().Get("active_only"), "true") ||
 				r.URL.Query().Get("active_only") == "1"
-			list, err := ctrl.GetAllKategori(typeFilter, activeOnly)
+			list, err := ctrl.RequestKategori(typeFilter, activeOnly)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -67,7 +67,7 @@ func CategoriesHttpHandler(ctrl *KategoriController) http.HandlerFunc {
 			if req.IsActive != nil {
 				isActive = *req.IsActive
 			}
-			ok, err := ctrl.CreateKategori(req.Name, req.Type, req.Description, isActive)
+			ok, err := ctrl.SubmitData(req.Name, req.Type, req.Description, isActive)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -95,7 +95,7 @@ func CategoriesDetailHttpHandler(ctrl *KategoriController) http.HandlerFunc {
 				sendJSONError(w, http.StatusBadRequest, "Parameter id wajib diisi.")
 				return
 			}
-			kat, err := ctrl.GetKategoriById(id)
+			kat, err := ctrl.AmbilKategoriById(id)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -122,7 +122,7 @@ func CategoriesDetailHttpHandler(ctrl *KategoriController) http.HandlerFunc {
 			if req.Id <= 0 {
 				req.Id = id
 			}
-			ok, err := ctrl.UpdateKategori(req.Id, req.Name, req.Type, req.Description, req.IsActive)
+			ok, err := ctrl.PerbaruiKategori(req.Id, req.Name, req.Type, req.Description, req.IsActive)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -135,7 +135,7 @@ func CategoriesDetailHttpHandler(ctrl *KategoriController) http.HandlerFunc {
 		} else if r.Method == http.MethodDelete {
 			force := strings.EqualFold(r.URL.Query().Get("force"), "true") ||
 				r.URL.Query().Get("force") == "1"
-			ok, err := ctrl.DeleteKategori(id, force)
+			ok, err := ctrl.HapusKategori(id, force)
 			if err != nil {
 				statusCode := http.StatusInternalServerError
 				if strings.Contains(err.Error(), "masih digunakan") {
@@ -167,7 +167,7 @@ func ChaptersHttpHandler(ctrl *BabController) http.HandlerFunc {
 				return
 			}
 			creatorId, _ := strconv.Atoi(r.URL.Query().Get("creator_id"))
-			list, err := ctrl.GetBabByKomik(comicId, creatorId)
+			list, err := ctrl.AmbilBabByKomik(comicId, creatorId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -182,7 +182,7 @@ func ChaptersHttpHandler(ctrl *BabController) http.HandlerFunc {
 				ReleaseDate   string `json:"release_date"`
 			}
 			_ = json.Unmarshal(body, &req)
-			ok, err := ctrl.CreateBab(req.ComicId, req.ChapterNumber, req.ReleaseDate)
+			ok, err := ctrl.TambahBab(req.ComicId, req.ChapterNumber, req.ReleaseDate)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -210,7 +210,7 @@ func ChaptersDetailHttpHandler(ctrl *BabController) http.HandlerFunc {
 				sendJSONError(w, http.StatusBadRequest, "Parameter id wajib diisi.")
 				return
 			}
-			bab, err := ctrl.GetBabDetail(id)
+			bab, err := ctrl.AmbilDetailBab(id)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -232,14 +232,14 @@ func ChaptersDetailHttpHandler(ctrl *BabController) http.HandlerFunc {
 			if req.Id <= 0 {
 				req.Id = id
 			}
-			ok, err := ctrl.UpdateBab(req.Id, req.ChapterNumber, req.ReleaseDate)
+			ok, err := ctrl.PerbaruiBab(req.Id, req.ChapterNumber, req.ReleaseDate)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
 			}
 			sendJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": "Bab berhasil diperbarui."})
 		} else if r.Method == http.MethodDelete {
-			ok, err := ctrl.DeleteBab(id)
+			ok, err := ctrl.HapusBab(id)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -269,7 +269,7 @@ func ComicsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			verificationStatus := r.URL.Query().Get("verification_status")
 			creatorId, _ := strconv.Atoi(r.URL.Query().Get("creator_id"))
 
-			list, err := ctrl.GetAllKomikFiltered(search, kategori, sortBy, verificationStatus, creatorId)
+			list, err := ctrl.RequestKomikListFiltered(search, kategori, sortBy, verificationStatus, creatorId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -302,7 +302,7 @@ func ComicsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if !guardUserActive(w, creatorId) {
 				return
 			}
-			newId, err := ctrl.Post(creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.IsPremium, req.FreeChapters)
+			newId, err := ctrl.SubmitDataKomikWithOptions(creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.IsPremium, req.FreeChapters)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -330,7 +330,7 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 				sendJSONError(w, http.StatusBadRequest, "Parameter id wajib diisi.")
 				return
 			}
-			komik, err := ctrl.GetKomikById(id)
+			komik, err := ctrl.Load(id)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -381,7 +381,7 @@ func ComicsDetailHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			if req.FreeChapters != nil {
 				freeCh = *req.FreeChapters
 			}
-			ok, err := ctrl.Update_Komik(req.Id, creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.Resubmit, isPrem, freeCh, updatePremium)
+			ok, err := ctrl.PerbaruiKomikDenganOpsi(req.Id, creatorId, req.Title, req.Author, req.Description, req.Studio, req.Category, req.Genre, req.Color, req.Status, req.Cover, req.CategoryIds, req.Resubmit, isPrem, freeCh, updatePremium)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -424,7 +424,7 @@ func ComicsStatusHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			return
 		}
 
-		ok, err := ctrl.SetKomikActiveStatus(req.Id, req.CreatorId, *req.IsActive)
+		ok, err := ctrl.UbahStatusAktifKomik(req.Id, req.CreatorId, *req.IsActive)
 		if err != nil {
 			sendJSONError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -488,7 +488,7 @@ func ComicsVerifyHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			note = req.Reason
 		}
 
-		ok, err := ctrl.Verify(req.ComicId, req.AdminId, decision, note)
+		ok, err := ctrl.VerifikasiKomikDenganKeputusan(req.ComicId, req.AdminId, decision, note)
 		if err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, ErrVerifyUnauthorized) {
@@ -534,7 +534,7 @@ func ComicsStatsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 
 		if comicIdStr != "" {
 			cId, _ := strconv.Atoi(comicIdStr)
-			stats, err := ctrl.GetKomikStats(cId)
+			stats, err := ctrl.AmbilStatistikKomik(cId)
 			if err != nil {
 				sendJSONError(w, http.StatusNotFound, "Komik tidak ditemukan.")
 				return
@@ -543,7 +543,7 @@ func ComicsStatsHttpHandler(ctrl *KomikController) http.HandlerFunc {
 			return
 		} else if creatorIdStr != "" {
 			crId, _ := strconv.Atoi(creatorIdStr)
-			stats, err := ctrl.GetAuthorStats(crId)
+			stats, err := ctrl.AmbilStatistikKreator(crId)
 			if err != nil {
 				sendJSONError(w, http.StatusNotFound, "Kreator tidak ditemukan.")
 				return
@@ -568,7 +568,7 @@ func ReviewsHttpHandler(ctrl *KomentarController) http.HandlerFunc {
 			comicIdStr := r.URL.Query().Get("comic_id")
 			comicId, _ := strconv.Atoi(comicIdStr)
 			sort := r.URL.Query().Get("sort")
-			list, err := ctrl.GetReviewsByComic(comicId, sort)
+			list, err := ctrl.RequestForm(comicId, sort)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -587,7 +587,7 @@ func ReviewsHttpHandler(ctrl *KomentarController) http.HandlerFunc {
 			if !guardUserActive(w, req.UserId) {
 				return
 			}
-			ok, err := ctrl.AddReview(req.UserId, req.ComicId, req.Comment, req.Rating)
+			ok, err := ctrl.KirimData(req.UserId, req.ComicId, req.Comment, req.Rating)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -618,7 +618,7 @@ func ReviewsDetailHttpHandler(ctrl *KomentarController) http.HandlerFunc {
 		userId, _ := strconv.Atoi(userIdStr)
 		role := r.URL.Query().Get("role")
 
-		ok, err := ctrl.DeleteReview(id, userId, role)
+		ok, err := ctrl.HapusKomentar(id, userId, role)
 		if err != nil {
 			sendJSONError(w, http.StatusBadRequest, err.Error())
 			return
@@ -642,7 +642,7 @@ func AuthorReviewsHttpHandler(ctrl *KomentarController) http.HandlerFunc {
 			return
 		}
 
-		list, err := ctrl.GetReviewsForAuthor(creatorId)
+		list, err := ctrl.AmbilKomentarKreator(creatorId)
 		if err != nil {
 			sendJSONError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -662,7 +662,7 @@ func BookmarksHttpHandler(ctrl *BookmarkHistoriController) http.HandlerFunc {
 		if r.Method == http.MethodGet {
 			userIdStr := r.URL.Query().Get("user_id")
 			userId, _ := strconv.Atoi(userIdStr)
-			list, err := ctrl.GetBookmarks(userId)
+			list, err := ctrl.AmbilBookmark(userId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -679,7 +679,7 @@ func BookmarksHttpHandler(ctrl *BookmarkHistoriController) http.HandlerFunc {
 			if !guardUserActive(w, req.UserId) {
 				return
 			}
-			ok, err := ctrl.AddBookmark(req.UserId, req.ComicId)
+			ok, err := ctrl.TambahBookmark(req.UserId, req.ComicId)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -690,7 +690,7 @@ func BookmarksHttpHandler(ctrl *BookmarkHistoriController) http.HandlerFunc {
 			comicIdStr := r.URL.Query().Get("comic_id")
 			userId, _ := strconv.Atoi(userIdStr)
 			comicId, _ := strconv.Atoi(comicIdStr)
-			ok, err := ctrl.RemoveBookmark(userId, comicId)
+			ok, err := ctrl.HapusBookmark(userId, comicId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -713,7 +713,7 @@ func HistoryHttpHandler(ctrl *BookmarkHistoriController) http.HandlerFunc {
 		if r.Method == http.MethodGet {
 			userIdStr := r.URL.Query().Get("user_id")
 			userId, _ := strconv.Atoi(userIdStr)
-			list, err := ctrl.GetHistori(userId)
+			list, err := ctrl.AmbilHistori(userId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -730,7 +730,7 @@ func HistoryHttpHandler(ctrl *BookmarkHistoriController) http.HandlerFunc {
 			if !guardUserActive(w, req.UserId) {
 				return
 			}
-			ok, err := ctrl.AddHistori(req.UserId, req.ChapterId)
+			ok, err := ctrl.TambahHistori(req.UserId, req.ChapterId)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -741,7 +741,7 @@ func HistoryHttpHandler(ctrl *BookmarkHistoriController) http.HandlerFunc {
 			userIdStr := r.URL.Query().Get("user_id")
 			id, _ := strconv.Atoi(idStr)
 			userId, _ := strconv.Atoi(userIdStr)
-			ok, err := ctrl.DeleteHistori(id, userId)
+			ok, err := ctrl.HapusHistori(id, userId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -806,7 +806,7 @@ func PaymentCheckoutHttpHandler(ctrl *ProsesPembayaranController) http.HandlerFu
 			return
 		}
 
-		txId, err := ctrl.Checkout(req.UserId, method)
+		txId, err := ctrl.SubmitPayment(req.UserId, method)
 		if err != nil {
 			status := mapPaymentErrorStatus(err)
 			sendJSONError(w, status, err.Error())
@@ -857,7 +857,7 @@ func UserTransactionsHttpHandler(ctrl *ProsesPembayaranController) http.HandlerF
 				return
 			}
 
-			list, err := ctrl.GetUserTransactions(userId)
+			list, err := ctrl.AmbilRiwayatPembayaran(userId)
 			if err != nil {
 				sendJSONError(w, mapPaymentErrorStatus(err), err.Error())
 				return
@@ -872,7 +872,7 @@ func UserTransactionsHttpHandler(ctrl *ProsesPembayaranController) http.HandlerF
 				txId, _ = strconv.Atoi(r.URL.Query().Get("id"))
 			}
 			userId, _ := strconv.Atoi(r.URL.Query().Get("user_id"))
-			ok, err := ctrl.CancelUserTransaction(txId, userId)
+			ok, err := ctrl.BatalkanTransaksiPengguna(txId, userId)
 			if err != nil {
 				sendJSONError(w, mapPaymentErrorStatus(err), err.Error())
 				return
@@ -896,7 +896,7 @@ func AdminTransactionsHttpHandler(ctrl *ProsesPembayaranController) http.Handler
 		if r.Method == http.MethodGet {
 			statusFilter := r.URL.Query().Get("status")
 			search := r.URL.Query().Get("search")
-			list, err := ctrl.GetAllTransactionsFiltered(statusFilter, search)
+			list, err := ctrl.AmbilSemuaTransaksiTerfilter(statusFilter, search)
 			if err != nil {
 				sendJSONError(w, mapPaymentErrorStatus(err), err.Error())
 				return
@@ -930,7 +930,7 @@ func AdminTransactionsHttpHandler(ctrl *ProsesPembayaranController) http.Handler
 				note = req.Reason
 			}
 
-			ok, err := ctrl.ReviewTransaction(req.TransactionId, req.AdminId, req.Status, note)
+			ok, err := ctrl.ProcessPaymentResult(req.TransactionId, req.AdminId, req.Status, note)
 			if err != nil {
 				sendJSONError(w, mapPaymentErrorStatus(err), err.Error())
 				return
@@ -976,9 +976,9 @@ func UserProfileHttpHandler(ctrl *UserController) http.HandlerFunc {
 
 			if idStr != "" {
 				id, _ := strconv.Atoi(idStr)
-				user, err = ctrl.GetUserById(id)
+				user, err = ctrl.AmbilUserById(id)
 			} else if email != "" {
-				user, err = ctrl.GetUserProfile(email)
+				user, err = ctrl.SearchUser(email)
 			} else {
 				sendJSONError(w, http.StatusBadRequest, "Parameter email atau id wajib disertakan.")
 				return
@@ -1013,7 +1013,7 @@ func UserProfileHttpHandler(ctrl *UserController) http.HandlerFunc {
 			if !guardUserActive(w, req.Id) {
 				return
 			}
-			ok, err := ctrl.UpdateProfile(req.Id, req.Username, req.Email, req.Password)
+			ok, err := ctrl.PerbaruiProfil(req.Id, req.Username, req.Email, req.Password)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -1045,7 +1045,7 @@ func UserStatusHttpHandler(ctrl *UserController) http.HandlerFunc {
 			sendJSONError(w, http.StatusBadRequest, "Parameter user_id wajib diisi.")
 			return
 		}
-		active, reason, err := ctrl.CheckUserActive(userId)
+		active, reason, err := ctrl.CekStatusAktifUser(userId)
 		if err != nil {
 			sendJSONError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -1068,7 +1068,7 @@ func AdminUsersHttpHandler(ctrl *UserController) http.HandlerFunc {
 		}
 
 		if r.Method == http.MethodGet {
-			users, err := ctrl.GetAllUsers()
+			users, err := ctrl.RequestDaftar()
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -1085,7 +1085,7 @@ func AdminUsersHttpHandler(ctrl *UserController) http.HandlerFunc {
 				IsPremium bool   `json:"is_premium"`
 			}
 			_ = json.Unmarshal(body, &req)
-			ok, err := ctrl.CreateUserByAdmin(req.Username, req.Email, req.Password, req.Role, req.IsPremium)
+			ok, err := ctrl.TambahUser(req.Username, req.Email, req.Password, req.Role, req.IsPremium)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -1103,7 +1103,7 @@ func AdminUsersHttpHandler(ctrl *UserController) http.HandlerFunc {
 				Password  string `json:"password"`
 			}
 			_ = json.Unmarshal(body, &req)
-			ok, err := ctrl.UpdateUserByAdmin(req.Id, req.Username, req.Email, req.Role, req.IsPremium, req.Password)
+			ok, err := ctrl.SubmitData(req.Id, req.Username, req.Email, req.Role, req.IsPremium, req.Password)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -1164,7 +1164,7 @@ func AdminUsersStatusHttpHandler(ctrl *UserController) http.HandlerFunc {
 		skipped := 0
 		totalComics := 0
 		for _, tid := range targets {
-			ok, comicsCount, err := ctrl.SetUserActiveStatus(tid, req.AdminId, *req.IsActive, req.Reason, req.SuspendComics)
+			ok, comicsCount, err := ctrl.UbahStatusAktifUser(tid, req.AdminId, *req.IsActive, req.Reason, req.SuspendComics)
 			if err != nil {
 				if errors.Is(err, ErrSelfSuspend) {
 					if len(targets) == 1 {
@@ -1231,7 +1231,7 @@ func ProfileAvatarHttpHandler(ctrl *ProfilController) http.HandlerFunc {
 				return
 			}
 
-			profile, err := ctrl.GetProfilePicture(userID)
+			profile, err := ctrl.AmbilFotoProfil(userID)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -1303,7 +1303,7 @@ func ProfileAvatarHttpHandler(ctrl *ProfilController) http.HandlerFunc {
 				return
 			}
 
-			webPath, err := ctrl.SetProfilePicture(userID, photoData, mimeType)
+			webPath, err := ctrl.SimpanFotoProfil(userID, photoData, mimeType)
 			if err != nil || strings.TrimSpace(webPath) == "" {
 				if err != nil {
 					sendJSONError(w, http.StatusInternalServerError, err.Error())
@@ -1336,7 +1336,7 @@ func ProfileAvatarHttpHandler(ctrl *ProfilController) http.HandlerFunc {
 				return
 			}
 
-			_, err := ctrl.DeleteProfilePicture(userID)
+			_, err := ctrl.HapusFotoProfil(userID)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -1371,7 +1371,7 @@ func ComicViewsHttpHandler(ctrl *ComicViewsController) http.HandlerFunc {
 				return
 			}
 
-			views, err := ctrl.GetComicViews(comicId)
+			views, err := ctrl.AmbilTotalViewKomik(comicId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -1400,7 +1400,7 @@ func ComicViewsHttpHandler(ctrl *ComicViewsController) http.HandlerFunc {
 				return
 			}
 
-			ok, err := ctrl.RecordView(req.ComicId, req.UserId)
+			ok, err := ctrl.CatatViewKomik(req.ComicId, req.UserId)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -1434,7 +1434,7 @@ func PengajuanKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerF
 					sendJSONError(w, http.StatusBadRequest, "Parameter user_id tidak valid.")
 					return
 				}
-				item, err := ctrl.GetFormulirByUser(userID)
+				item, err := ctrl.AmbilPengajuanByUser(userID)
 				if err != nil {
 					sendJSONError(w, http.StatusInternalServerError, err.Error())
 					return
@@ -1447,7 +1447,7 @@ func PengajuanKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerF
 			}
 
 			statusFilter := r.URL.Query().Get("status")
-			list, err := ctrl.GetAllFormulir(statusFilter)
+			list, err := ctrl.AmbilSemuaPengajuan(statusFilter)
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -1482,7 +1482,7 @@ func PengajuanKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerF
 				pengalaman = req.Pengalaman
 			}
 
-			created, err := ctrl.Formulir(req.UserID, alasan, pengalaman)
+			created, err := ctrl.KirimPengajuan(req.UserID, alasan, pengalaman)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -1514,7 +1514,7 @@ func PengajuanKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerF
 				id, _ = strconv.Atoi(r.URL.Query().Get("id"))
 			}
 
-			ok, err := ctrl.Verify(id, req.Status)
+			ok, err := ctrl.ProsesPengajuan(id, req.Status)
 			if err != nil {
 				sendJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -1542,7 +1542,7 @@ func UpgradeKreatorHttpHandler(ctrl *PengajuanKreatorController) http.HandlerFun
 			return
 		}
 
-		list, err := ctrl.GetRiwayatUpgradeKreator()
+		list, err := ctrl.AmbilRiwayatUpgradeKreator()
 		if err != nil {
 			sendJSONError(w, http.StatusInternalServerError, err.Error())
 			return

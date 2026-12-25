@@ -34,7 +34,7 @@ func sendJSONError(w http.ResponseWriter, statusCode int, message string) {
 }
 
 func LoginHttpHandler(controller interface {
-	LoginWithQuery(string, string) (UserInterface, error)
+	RequestLogin(string, string) (UserInterface, error)
 }) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		setCORSHeaders(w)
@@ -82,7 +82,7 @@ func LoginHttpHandler(controller interface {
 			return
 		}
 
-		user, err := controller.LoginWithQuery(email, password)
+		user, err := controller.RequestLogin(email, password)
 		if err != nil {
 			if errorsIs(err, ErrInvalidPassword) {
 				sendJSONError(w, http.StatusUnauthorized, "Password salah.")
@@ -120,7 +120,7 @@ func LoginHttpHandler(controller interface {
 }
 
 func RegisterHttpHandler(controller interface {
-	RegisterWithQuery(string, string, string, string) (bool, error)
+	RequestRegister(string, string, string, string) (bool, error)
 }) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		setCORSHeaders(w)
@@ -180,7 +180,7 @@ func RegisterHttpHandler(controller interface {
 			role = "Pembaca"
 		}
 
-		registered, err := controller.RegisterWithQuery(username, email, password, role)
+		registered, err := controller.RequestRegister(username, email, password, role)
 		if err != nil {
 			msg := err.Error()
 			if msg == "Nama pengguna sudah digunakan." || msg == "Email sudah terdaftar." {
@@ -363,7 +363,7 @@ func ChapterPagesHttpHandler(controller *BabController) http.HandlerFunc {
 			_, _ = fmt.Sscanf(uidHdr, "%d", &userId)
 		}
 
-		access, accessErr := controller.CheckChapterAccess(idBab, userId)
+		access, accessErr := controller.CekAksesBab(idBab, userId)
 		if accessErr != nil {
 			sendJSONError(w, http.StatusInternalServerError, "Gagal memeriksa akses chapter.")
 			return
@@ -389,7 +389,7 @@ func ChapterPagesHttpHandler(controller *BabController) http.HandlerFunc {
 			return
 		}
 
-		pages, err := controller.GetHalamanByBab(idBab)
+		pages, err := controller.AmbilHalamanBab(idBab)
 		if err != nil {
 			fmt.Printf("[ChapterPagesHandler] Error: %v\n", err)
 			sendJSONError(w, http.StatusInternalServerError, "Gagal mengambil halaman chapter.")

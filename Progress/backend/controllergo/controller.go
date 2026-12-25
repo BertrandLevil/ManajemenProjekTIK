@@ -30,11 +30,11 @@ func NewRegisterController() *RegisterController {
 	return &RegisterController{}
 }
 
-// LoginWithQuery belongs to UserController in the sequence diagram.
-func (c *UserController) LoginWithQuery(emailOrUsername, passwordInput string) (UserInterface, error) {
+// RequestLogin belongs to UserController in the sequence diagram (3.2.3.2).
+func (c *UserController) RequestLogin(emailOrUsername, passwordInput string) (UserInterface, error) {
 	conn, err := GetConnection()
 	if err != nil {
-		LogStatus("UserController", "LoginWithQuery", "ERROR", "Koneksi database gagal untuk '%s': %v", emailOrUsername, err)
+		LogStatus("UserController", "RequestLogin", "ERROR", "Koneksi database gagal untuk '%s': %v", emailOrUsername, err)
 		return nil, err
 	}
 
@@ -60,20 +60,20 @@ func (c *UserController) LoginWithQuery(emailOrUsername, passwordInput string) (
 
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			LogStatus("UserController", "LoginWithQuery", "NOT_FOUND", "Pengguna '%s' tidak ditemukan", emailOrUsername)
+			LogStatus("UserController", "RequestLogin", "NOT_FOUND", "Pengguna '%s' tidak ditemukan", emailOrUsername)
 			return nil, nil
 		}
-		LogStatus("UserController", "LoginWithQuery", "ERROR", "Gagal query pengguna '%s': %v", emailOrUsername, err)
+		LogStatus("UserController", "RequestLogin", "ERROR", "Gagal query pengguna '%s': %v", emailOrUsername, err)
 		return nil, err
 	}
 
 	if dbPassword != passwordInput {
-		LogStatus("UserController", "LoginWithQuery", "FAILED", "Password tidak cocok untuk '%s'", emailOrUsername)
+		LogStatus("UserController", "RequestLogin", "FAILED", "Password tidak cocok untuk '%s'", emailOrUsername)
 		return nil, ErrInvalidPassword
 	}
 
 	if isActive != 1 {
-		LogStatus("UserController", "LoginWithQuery", "SUSPENDED", "Login ditolak untuk akun nonaktif '%s' (ID: %d)", username, idPengguna)
+		LogStatus("UserController", "RequestLogin", "SUSPENDED", "Login ditolak untuk akun nonaktif '%s' (ID: %d)", username, idPengguna)
 		return nil, &AccountSuspendedError{Reason: suspendReason}
 	}
 
@@ -98,14 +98,15 @@ func (c *UserController) LoginWithQuery(emailOrUsername, passwordInput string) (
 	}
 
 	loggedInUser.Login(dbEmail, dbPassword)
-	LogStatus("UserController", "LoginWithQuery", "SUCCESS", "Pengguna '%s' (ID: %d, Role: %s) berhasil login", username, idPengguna, role)
+	LogStatus("UserController", "RequestLogin", "SUCCESS", "Pengguna '%s' (ID: %d, Role: %s) berhasil login", username, idPengguna, role)
 	return loggedInUser, nil
 }
 
-func (c *RegisterController) RegisterWithQuery(username, email, password, role string) (bool, error) {
+// RequestRegister belongs to RegisterController in the sequence diagram (3.2.3.1).
+func (c *RegisterController) RequestRegister(username, email, password, role string) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
-		LogStatus("RegisterController", "RegisterWithQuery", "ERROR", "Koneksi database gagal: %v", err)
+		LogStatus("RegisterController", "RequestRegister", "ERROR", "Koneksi database gagal: %v", err)
 		return false, err
 	}
 
@@ -113,20 +114,20 @@ func (c *RegisterController) RegisterWithQuery(username, email, password, role s
 	var existingId int
 	err = conn.QueryRow(checkUserQuery, username).Scan(&existingId)
 	if err == nil {
-		LogStatus("RegisterController", "RegisterWithQuery", "FAILED", "Nama pengguna '%s' sudah digunakan", username)
+		LogStatus("RegisterController", "RequestRegister", "FAILED", "Nama pengguna '%s' sudah digunakan", username)
 		return false, errors.New("Nama pengguna sudah digunakan.")
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		LogStatus("RegisterController", "RegisterWithQuery", "ERROR", "Gagal cek username '%s': %v", username, err)
+		LogStatus("RegisterController", "RequestRegister", "ERROR", "Gagal cek username '%s': %v", username, err)
 		return false, err
 	}
 
 	checkEmailQuery := `SELECT id_pengguna FROM pengguna WHERE LOWER(email) = LOWER(?)`
 	err = conn.QueryRow(checkEmailQuery, email).Scan(&existingId)
 	if err == nil {
-		LogStatus("RegisterController", "RegisterWithQuery", "FAILED", "Email '%s' sudah terdaftar", email)
+		LogStatus("RegisterController", "RequestRegister", "FAILED", "Email '%s' sudah terdaftar", email)
 		return false, errors.New("Email sudah terdaftar.")
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		LogStatus("RegisterController", "RegisterWithQuery", "ERROR", "Gagal cek email '%s': %v", email, err)
+		LogStatus("RegisterController", "RequestRegister", "ERROR", "Gagal cek email '%s': %v", email, err)
 		return false, err
 	}
 
@@ -142,22 +143,22 @@ func (c *RegisterController) RegisterWithQuery(username, email, password, role s
 	insertQuery := `INSERT INTO pengguna (username, email, password, role, is_premium) VALUES (?, ?, ?, ?, ?)`
 	res, err := conn.Exec(insertQuery, username, email, password, finalRole, isPremium)
 	if err != nil {
-		LogStatus("RegisterController", "RegisterWithQuery", "ERROR", "Gagal insert pengguna '%s': %v", username, err)
+		LogStatus("RegisterController", "RequestRegister", "ERROR", "Gagal insert pengguna '%s': %v", username, err)
 		return false, err
 	}
 
 	affected, err := res.RowsAffected()
 	if err != nil {
-		LogStatus("RegisterController", "RegisterWithQuery", "ERROR", "Gagal membaca affected rows: %v", err)
+		LogStatus("RegisterController", "RequestRegister", "ERROR", "Gagal membaca affected rows: %v", err)
 		return false, err
 	}
 
 	if affected > 0 {
-		LogStatus("RegisterController", "RegisterWithQuery", "SUCCESS", "Pengguna '%s' (%s, Role: %s) berhasil didaftarkan", username, email, finalRole)
+		LogStatus("RegisterController", "RequestRegister", "SUCCESS", "Pengguna '%s' (%s, Role: %s) berhasil didaftarkan", username, email, finalRole)
 		return true, nil
 	}
 
-	LogStatus("RegisterController", "RegisterWithQuery", "FAILED", "Tidak ada baris yang tersimpan untuk '%s'", username)
+	LogStatus("RegisterController", "RequestRegister", "FAILED", "Tidak ada baris yang tersimpan untuk '%s'", username)
 	return false, nil
 }
 

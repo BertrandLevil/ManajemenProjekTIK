@@ -311,14 +311,14 @@ func computeCategoryComicCounts(conn *sql.DB, items []KategoriModel) {
 	}
 }
 
-func (c *KategoriController) GetAllKategori(tipeFilter string, activeOnly bool) ([]KategoriModel, error) {
+func (c *KategoriController) RequestKategori(tipeFilter string, activeOnly bool) ([]KategoriModel, error) {
 	conn, err := GetConnection()
 	if err != nil {
-		LogStatus("KategoriController", "GetAllKategori", "ERROR", "Koneksi database gagal: %v", err)
+		LogStatus("KategoriController", "RequestKategori", "ERROR", "Koneksi database gagal: %v", err)
 		return nil, err
 	}
 	if err := ensureKategoriSchema(conn); err != nil {
-		LogStatus("KategoriController", "GetAllKategori", "ERROR", "Gagal memverifikasi skema kategori: %v", err)
+		LogStatus("KategoriController", "RequestKategori", "ERROR", "Gagal memverifikasi skema kategori: %v", err)
 		return nil, err
 	}
 
@@ -335,7 +335,7 @@ func (c *KategoriController) GetAllKategori(tipeFilter string, activeOnly bool) 
 
 	rows, err := conn.Query(query, params...)
 	if err != nil {
-		LogStatus("KategoriController", "GetAllKategori", "ERROR", "Gagal query kategori: %v", err)
+		LogStatus("KategoriController", "RequestKategori", "ERROR", "Gagal query kategori: %v", err)
 		return nil, err
 	}
 	defer rows.Close()
@@ -345,7 +345,7 @@ func (c *KategoriController) GetAllKategori(tipeFilter string, activeOnly bool) 
 		var k KategoriModel
 		var isActiveInt int
 		if err := rows.Scan(&k.IdKategori, &k.NamaKategori, &k.Tipe, &k.Deskripsi, &isActiveInt); err != nil {
-			LogStatus("KategoriController", "GetAllKategori", "ERROR", "Gagal scan kategori: %v", err)
+			LogStatus("KategoriController", "RequestKategori", "ERROR", "Gagal scan kategori: %v", err)
 			return nil, err
 		}
 		k.IsActive = isActiveInt == 1
@@ -353,11 +353,11 @@ func (c *KategoriController) GetAllKategori(tipeFilter string, activeOnly bool) 
 	}
 
 	computeCategoryComicCounts(conn, list)
-	LogStatus("KategoriController", "GetAllKategori", "SUCCESS", "Berhasil mengambil %d kategori", len(list))
+	LogStatus("KategoriController", "RequestKategori", "SUCCESS", "Berhasil mengambil %d kategori", len(list))
 	return list, nil
 }
 
-func (c *KategoriController) GetKategoriById(id int) (*KategoriModel, error) {
+func (c *KategoriController) AmbilKategoriById(id int) (*KategoriModel, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KategoriController", "GetKategoriById", "ERROR", "Koneksi database gagal: %v", err)
@@ -390,11 +390,11 @@ func (c *KategoriController) GetKategoriById(id int) (*KategoriModel, error) {
 	return &k, nil
 }
 
-func (c *KategoriController) CreateKategori(nama, tipe, deskripsi string, isActive bool) (bool, error) {
+func (c *KategoriController) SubmitData(nama, tipe, deskripsi string, isActive bool) (bool, error) {
 	nama = strings.TrimSpace(nama)
 	deskripsi = strings.TrimSpace(deskripsi)
 	if nama == "" {
-		LogStatus("KategoriController", "CreateKategori", "FAILED", "Nama kategori tidak boleh kosong")
+		LogStatus("KategoriController", "SubmitData", "FAILED", "Nama kategori tidak boleh kosong")
 		return false, errors.New("Nama kategori tidak boleh kosong.")
 	}
 	if len([]rune(nama)) > 80 {
@@ -434,14 +434,14 @@ func (c *KategoriController) CreateKategori(nama, tipe, deskripsi string, isActi
 		nama, normType, deskripsi, activeVal,
 	)
 	if err != nil {
-		LogStatus("KategoriController", "CreateKategori", "ERROR", "Gagal insert kategori '%s': %v", nama, err)
+		LogStatus("KategoriController", "SubmitData", "ERROR", "Gagal insert kategori '%s': %v", nama, err)
 		return false, err
 	}
-	LogStatus("KategoriController", "CreateKategori", "SUCCESS", "Kategori '%s' (%s) berhasil dibuat", nama, normType)
+	LogStatus("KategoriController", "SubmitData", "SUCCESS", "Kategori '%s' (%s) berhasil dibuat", nama, normType)
 	return true, nil
 }
 
-func (c *KategoriController) UpdateKategori(id int, nama, tipe, deskripsi string, isActive *bool) (bool, error) {
+func (c *KategoriController) PerbaruiKategori(id int, nama, tipe, deskripsi string, isActive *bool) (bool, error) {
 	nama = strings.TrimSpace(nama)
 	deskripsi = strings.TrimSpace(deskripsi)
 	if id <= 0 {
@@ -525,18 +525,18 @@ func (c *KategoriController) UpdateKategori(id int, nama, tipe, deskripsi string
 	return true, nil
 }
 
-func (c *KategoriController) DeleteKategori(id int, force bool) (bool, error) {
+func (c *KategoriController) HapusKategori(id int, force bool) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
-		LogStatus("KategoriController", "DeleteKategori", "ERROR", "Koneksi database gagal: %v", err)
+		LogStatus("KategoriController", "HapusKategori", "ERROR", "Koneksi database gagal: %v", err)
 		return false, err
 	}
 	if err := ensureKategoriSchema(conn); err != nil {
-		LogStatus("KategoriController", "DeleteKategori", "ERROR", "Gagal memverifikasi skema kategori: %v", err)
+		LogStatus("KategoriController", "HapusKategori", "ERROR", "Gagal memverifikasi skema kategori: %v", err)
 		return false, err
 	}
 
-	kat, err := c.GetKategoriById(id)
+	kat, err := c.AmbilKategoriById(id)
 	if err != nil {
 		return false, err
 	}
@@ -569,7 +569,7 @@ func NewBabController() *BabController {
 	return &BabController{}
 }
 
-func (c *BabController) GetBabByKomik(idKomik, creatorId int) ([]BabDTO, error) {
+func (c *BabController) AmbilBabByKomik(idKomik, creatorId int) ([]BabDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BabController", "GetBabByKomik", "ERROR", "Koneksi database gagal untuk komik ID %d: %v", idKomik, err)
@@ -623,7 +623,7 @@ func (c *BabController) GetBabByKomik(idKomik, creatorId int) ([]BabDTO, error) 
 	return list, nil
 }
 
-func (c *BabController) GetBabDetail(idBab int) (*BabDTO, error) {
+func (c *BabController) AmbilDetailBab(idBab int) (*BabDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BabController", "GetBabDetail", "ERROR", "Koneksi database gagal untuk bab ID %d: %v", idBab, err)
@@ -672,7 +672,7 @@ type ChapterAccessResult struct {
 	FreeChapters  int
 }
 
-func (c *BabController) CheckChapterAccess(idBab, userId int) (ChapterAccessResult, error) {
+func (c *BabController) CekAksesBab(idBab, userId int) (ChapterAccessResult, error) {
 	result := ChapterAccessResult{Allowed: true}
 	if idBab <= 0 {
 		return result, nil
@@ -740,7 +740,7 @@ func (c *BabController) CheckChapterAccess(idBab, userId int) (ChapterAccessResu
 	return result, nil
 }
 
-func (c *BabController) GetHalamanByBab(idBab int) ([]HalamanBabDTO, error) {
+func (c *BabController) AmbilHalamanBab(idBab int) ([]HalamanBabDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BabController", "GetHalamanByBab", "ERROR", "Koneksi database gagal untuk bab ID %d: %v", idBab, err)
@@ -791,7 +791,7 @@ func (c *BabController) GetHalamanByBab(idBab int) ([]HalamanBabDTO, error) {
 	return list, nil
 }
 
-func (c *BabController) CreateBab(idKomik, nomorBab int, tanggalRilis string) (bool, error) {
+func (c *BabController) TambahBab(idKomik, nomorBab int, tanggalRilis string) (bool, error) {
 	if idKomik <= 0 || nomorBab <= 0 {
 		LogStatus("BabController", "CreateBab", "FAILED", "ID Komik (%d) atau nomor bab (%d) tidak valid", idKomik, nomorBab)
 		return false, errors.New("ID Komik dan nomor bab harus lebih dari 0.")
@@ -823,7 +823,7 @@ func (c *BabController) CreateBab(idKomik, nomorBab int, tanggalRilis string) (b
 	return true, nil
 }
 
-func (c *BabController) UpdateBab(idBab, nomorBab int, tanggalRilis string) (bool, error) {
+func (c *BabController) PerbaruiBab(idBab, nomorBab int, tanggalRilis string) (bool, error) {
 	if idBab <= 0 || nomorBab <= 0 {
 		LogStatus("BabController", "UpdateBab", "FAILED", "ID Bab (%d) atau nomor bab (%d) tidak valid", idBab, nomorBab)
 		return false, errors.New("ID Bab dan nomor bab tidak valid.")
@@ -849,7 +849,7 @@ func (c *BabController) UpdateBab(idBab, nomorBab int, tanggalRilis string) (boo
 	return false, nil
 }
 
-func (c *BabController) DeleteBab(idBab int) (bool, error) {
+func (c *BabController) HapusBab(idBab int) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BabController", "DeleteBab", "ERROR", "Koneksi database gagal: %v", err)
@@ -965,14 +965,14 @@ func scanKomikDTO(scanner interface {
 	return k, nil
 }
 
-func (c *KomikController) GetAllKomik(search, kategori, sortBy string) ([]KomikDTO, error) {
-	return c.GetAllKomikFiltered(search, kategori, sortBy, "", 0)
+func (c *KomikController) RequestKomikList(search, kategori, sortBy string) ([]KomikDTO, error) {
+	return c.RequestKomikListFiltered(search, kategori, sortBy, "", 0)
 }
 
-func (c *KomikController) GetAllKomikFiltered(search, kategori, sortBy, verificationStatus string, creatorId int) ([]KomikDTO, error) {
+func (c *KomikController) RequestKomikListFiltered(search, kategori, sortBy, verificationStatus string, creatorId int) ([]KomikDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
-		LogStatus("KomikController", "GetAllKomik", "ERROR", "Koneksi database gagal: %v", err)
+		LogStatus("KomikController", "RequestKomikList", "ERROR", "Koneksi database gagal: %v", err)
 		return nil, err
 	}
 
@@ -1045,14 +1045,14 @@ func (c *KomikController) GetAllKomikFiltered(search, kategori, sortBy, verifica
 		}
 	}
 
-	LogStatus("KomikController", "GetAllKomik", "SUCCESS", "Berhasil mengambil %d komik (search='%s', kategori='%s', sortBy='%s', verification='%s')", len(list), search, kategori, sortBy, verificationStatus)
+	LogStatus("KomikController", "RequestKomikList", "SUCCESS", "Berhasil mengambil %d komik (search='%s', kategori='%s', sortBy='%s', verification='%s')", len(list), search, kategori, sortBy, verificationStatus)
 	return list, nil
 }
 
-func (c *KomikController) GetKomikById(id int) (*KomikDTO, error) {
+func (c *KomikController) Load(id int) (*KomikDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
-		LogStatus("KomikController", "GetKomikById", "ERROR", "Koneksi database gagal untuk komik ID %d: %v", id, err)
+		LogStatus("KomikController", "Load", "ERROR", "Koneksi database gagal untuk komik ID %d: %v", id, err)
 		return nil, err
 	}
 
@@ -1060,10 +1060,10 @@ func (c *KomikController) GetKomikById(id int) (*KomikDTO, error) {
 	k, err := scanKomikDTO(conn.QueryRow(sqlQuery, id))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			LogStatus("KomikController", "GetKomikById", "NOT_FOUND", "Komik ID %d tidak ditemukan", id)
+			LogStatus("KomikController", "Load", "NOT_FOUND", "Komik ID %d tidak ditemukan", id)
 			return nil, nil
 		}
-		LogStatus("KomikController", "GetKomikById", "ERROR", "Gagal query komik ID %d: %v", id, err)
+		LogStatus("KomikController", "Load", "ERROR", "Gagal query komik ID %d: %v", id, err)
 		return nil, err
 	}
 
@@ -1079,18 +1079,18 @@ func (c *KomikController) GetKomikById(id int) (*KomikDTO, error) {
 		catRows.Close()
 	}
 
-	LogStatus("KomikController", "GetKomikById", "SUCCESS", "Berhasil mengambil komik ID %d ('%s')", id, k.NamaKomik)
+	LogStatus("KomikController", "Load", "SUCCESS", "Berhasil mengambil komik ID %d ('%s')", id, k.NamaKomik)
 	return &k, nil
 }
 
-func (c *KomikController) CreateKomik(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (int, error) {
-	return c.CreateKomikWithOptions(idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, false, 0)
+func (c *KomikController) SubmitDataKomik(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (int, error) {
+	return c.SubmitDataKomikWithOptions(idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, false, 0)
 }
 
-func (c *KomikController) CreateKomikWithOptions(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, isPremium bool, freeChapters int) (int, error) {
+func (c *KomikController) SubmitDataKomikWithOptions(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, isPremium bool, freeChapters int) (int, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		LogStatus("KomikController", "CreateKomik", "FAILED", "Judul komik tidak boleh kosong")
+		LogStatus("KomikController", "SubmitDataKomik", "FAILED", "Judul komik tidak boleh kosong")
 		return 0, errors.New("Judul komik tidak boleh kosong.")
 	}
 	if freeChapters < 0 {
@@ -1185,15 +1185,15 @@ func resolveKomikKategoriIDs(conn *sql.DB, category, genre string, explicitIDs [
 	return result
 }
 
-func (c *KomikController) UpdateKomik(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (bool, error) {
-	return c.UpdateKomikWithResubmit(idKomik, idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, false)
+func (c *KomikController) PerbaruiKomik(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int) (bool, error) {
+	return c.PerbaruiKomikDenganAjukanUlang(idKomik, idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, false)
 }
 
-func (c *KomikController) UpdateKomikWithResubmit(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, resubmit bool) (bool, error) {
-	return c.UpdateKomikWithOptions(idKomik, idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, resubmit, false, 0, false)
+func (c *KomikController) PerbaruiKomikDenganAjukanUlang(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, resubmit bool) (bool, error) {
+	return c.PerbaruiKomikDenganOpsi(idKomik, idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, resubmit, false, 0, false)
 }
 
-func (c *KomikController) UpdateKomikWithOptions(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, resubmit bool, isPremium bool, freeChapters int, updatePremium bool) (bool, error) {
+func (c *KomikController) PerbaruiKomikDenganOpsi(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, resubmit bool, isPremium bool, freeChapters int, updatePremium bool) (bool, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		LogStatus("KomikController", "UpdateKomik", "FAILED", "Judul komik tidak boleh kosong")
@@ -1287,7 +1287,7 @@ func (c *KomikController) UpdateKomikWithOptions(idKomik, idKreator int, title, 
 	return false, nil
 }
 
-func (c *KomikController) DeleteKomik(id int) (bool, error) {
+func (c *KomikController) HapusKomik(id int) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KomikController", "DeleteKomik", "ERROR", "Koneksi database gagal: %v", err)
@@ -1307,7 +1307,7 @@ func (c *KomikController) DeleteKomik(id int) (bool, error) {
 	return false, nil
 }
 
-func (c *KomikController) SetKomikActiveStatus(idKomik, idKreator int, isActive bool) (bool, error) {
+func (c *KomikController) UbahStatusAktifKomik(idKomik, idKreator int, isActive bool) (bool, error) {
 	if idKomik <= 0 || idKreator <= 0 {
 		return false, errors.New("ID komik dan kreator wajib diisi.")
 	}
@@ -1370,11 +1370,11 @@ func normalizeVerificationDecision(raw string) (string, bool) {
 	}
 }
 
-func (c *KomikController) VerifyKomik(comicId, adminId int) (bool, error) {
-	return c.VerifyKomikWithDecision(comicId, adminId, "Approved", "")
+func (c *KomikController) VerifikasiKomik(comicId, adminId int) (bool, error) {
+	return c.VerifikasiKomikDenganKeputusan(comicId, adminId, "Approved", "")
 }
 
-func (c *KomikController) VerifyKomikWithDecision(comicId, adminId int, decision, note string) (bool, error) {
+func (c *KomikController) VerifikasiKomikDenganKeputusan(comicId, adminId int, decision, note string) (bool, error) {
 	if comicId <= 0 || adminId <= 0 {
 		return false, ErrVerifyBadInput
 	}
@@ -1448,26 +1448,26 @@ func (c *KomikController) VerifyKomikWithDecision(comicId, adminId int, decision
 // Nama operasi berikut mengikuti Class Diagram SRS ComicID (Author dan Admin).
 // Method lama tetap dipertahankan sebagai kompatibilitas internal.
 func (c *KomikController) Post(idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, isPremium bool, freeChapters int) (int, error) {
-	return c.CreateKomikWithOptions(idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, isPremium, freeChapters)
+	return c.SubmitDataKomikWithOptions(idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, isPremium, freeChapters)
 }
 
 func (c *KomikController) Update_Komik(idKomik, idKreator int, title, author, desc, studio, category, genre, color, status, cover string, catIds []int, resubmit bool, isPremium bool, freeChapters int, updatePremium bool) (bool, error) {
-	return c.UpdateKomikWithOptions(idKomik, idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, resubmit, isPremium, freeChapters, updatePremium)
+	return c.PerbaruiKomikDenganOpsi(idKomik, idKreator, title, author, desc, studio, category, genre, color, status, cover, catIds, resubmit, isPremium, freeChapters, updatePremium)
 }
 
 func (c *KomikController) Hapus_Komik(idKomik int) (bool, error) {
-	return c.DeleteKomik(idKomik)
+	return c.HapusKomik(idKomik)
 }
 
 func (c *KomikController) Verify(comicId, adminId int, decision, note string) (bool, error) {
-	return c.VerifyKomikWithDecision(comicId, adminId, decision, note)
+	return c.VerifikasiKomikDenganKeputusan(comicId, adminId, decision, note)
 }
 
 func (c *KomikController) Statistik_Pribadi(creatorId int) (map[string]interface{}, error) {
-	return c.GetAuthorStats(creatorId)
+	return c.AmbilStatistikKreator(creatorId)
 }
 
-func (c *KomikController) GetKomikStats(comicId int) (map[string]interface{}, error) {
+func (c *KomikController) AmbilStatistikKomik(comicId int) (map[string]interface{}, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KomikController", "GetKomikStats", "ERROR", "Koneksi database gagal: %v", err)
@@ -1505,7 +1505,7 @@ func (c *KomikController) GetKomikStats(comicId int) (map[string]interface{}, er
 	}, nil
 }
 
-func (c *KomikController) GetAuthorStats(creatorId int) (map[string]interface{}, error) {
+func (c *KomikController) AmbilStatistikKreator(creatorId int) (map[string]interface{}, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KomikController", "GetAuthorStats", "ERROR", "Koneksi database gagal: %v", err)
@@ -1544,7 +1544,7 @@ type KomentarRatingController = KomentarController
 
 func NewKomentarRatingController() *KomentarController { return NewKomentarController() }
 
-func (c *KomentarController) GetReviewsByComic(comicId int, sort string) ([]ReviewDTO, error) {
+func (c *KomentarController) RequestForm(comicId int, sort string) ([]ReviewDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KomentarController", "GetReviewsByComic", "ERROR", "Koneksi database gagal untuk komik ID %d: %v", comicId, err)
@@ -1586,7 +1586,7 @@ func (c *KomentarController) GetReviewsByComic(comicId int, sort string) ([]Revi
 	return list, nil
 }
 
-func (c *KomentarController) GetReviewsForAuthor(creatorId int) ([]ReviewDTO, error) {
+func (c *KomentarController) AmbilKomentarKreator(creatorId int) ([]ReviewDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KomentarController", "GetReviewsForAuthor", "ERROR", "Koneksi database gagal untuk kreator ID %d: %v", creatorId, err)
@@ -1621,7 +1621,7 @@ func (c *KomentarController) GetReviewsForAuthor(creatorId int) ([]ReviewDTO, er
 	return list, nil
 }
 
-func (c *KomentarController) AddReview(idPengguna, idKomik int, isi string, rating float64) (bool, error) {
+func (c *KomentarController) KirimData(idPengguna, idKomik int, isi string, rating float64) (bool, error) {
 	if idPengguna <= 0 || idKomik <= 0 {
 		LogStatus("KomentarController", "AddReview", "FAILED", "ID Pengguna (%d) dan ID Komik (%d) harus lebih dari 0", idPengguna, idKomik)
 		return false, errors.New("idPengguna dan idKomik harus lebih dari 0.")
@@ -1652,7 +1652,7 @@ func (c *KomentarController) AddReview(idPengguna, idKomik int, isi string, rati
 	return true, nil
 }
 
-func (c *KomentarController) DeleteReview(idUlasan, idPengguna int, role string) (bool, error) {
+func (c *KomentarController) HapusKomentar(idUlasan, idPengguna int, role string) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("KomentarController", "DeleteReview", "ERROR", "Koneksi database gagal: %v", err)
@@ -1696,7 +1696,7 @@ func NewBookmarkHistoriController() *BookmarkHistoriController {
 	return &BookmarkHistoriController{}
 }
 
-func (c *BookmarkHistoriController) GetBookmarks(userId int) ([]BookmarkDTO, error) {
+func (c *BookmarkHistoriController) AmbilBookmark(userId int) ([]BookmarkDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BookmarkHistoriController", "GetBookmarks", "ERROR", "Koneksi database gagal untuk User ID %d: %v", userId, err)
@@ -1732,7 +1732,7 @@ func (c *BookmarkHistoriController) GetBookmarks(userId int) ([]BookmarkDTO, err
 	return list, nil
 }
 
-func (c *BookmarkHistoriController) AddBookmark(userId, comicId int) (bool, error) {
+func (c *BookmarkHistoriController) TambahBookmark(userId, comicId int) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BookmarkHistoriController", "AddBookmark", "ERROR", "Koneksi database gagal: %v", err)
@@ -1748,7 +1748,7 @@ func (c *BookmarkHistoriController) AddBookmark(userId, comicId int) (bool, erro
 	return true, nil
 }
 
-func (c *BookmarkHistoriController) RemoveBookmark(userId, comicId int) (bool, error) {
+func (c *BookmarkHistoriController) HapusBookmark(userId, comicId int) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BookmarkHistoriController", "RemoveBookmark", "ERROR", "Koneksi database gagal: %v", err)
@@ -1768,7 +1768,7 @@ func (c *BookmarkHistoriController) RemoveBookmark(userId, comicId int) (bool, e
 	return false, nil
 }
 
-func (c *BookmarkHistoriController) AddHistori(userId, chapterId int) (bool, error) {
+func (c *BookmarkHistoriController) TambahHistori(userId, chapterId int) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BookmarkHistoriController", "AddHistori", "ERROR", "Koneksi database gagal: %v", err)
@@ -1783,7 +1783,7 @@ func (c *BookmarkHistoriController) AddHistori(userId, chapterId int) (bool, err
 	return true, nil
 }
 
-func (c *BookmarkHistoriController) GetHistori(userId int) ([]HistoriDTO, error) {
+func (c *BookmarkHistoriController) AmbilHistori(userId int) ([]HistoriDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BookmarkHistoriController", "GetHistori", "ERROR", "Koneksi database gagal untuk User ID %d: %v", userId, err)
@@ -1820,7 +1820,7 @@ func (c *BookmarkHistoriController) GetHistori(userId int) ([]HistoriDTO, error)
 	return list, nil
 }
 
-func (c *BookmarkHistoriController) DeleteHistori(idHistori, userId int) (bool, error) {
+func (c *BookmarkHistoriController) HapusHistori(idHistori, userId int) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("BookmarkHistoriController", "DeleteHistori", "ERROR", "Koneksi database gagal: %v", err)
@@ -1851,7 +1851,7 @@ type PembayaranController = ProsesPembayaranController
 
 func NewPembayaranController() *ProsesPembayaranController { return NewProsesPembayaranController() }
 
-func (c *ProsesPembayaranController) GetUserIdByEmail(email string) (int, error) {
+func (c *ProsesPembayaranController) AmbilIdPenggunaByEmail(email string) (int, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("ProsesPembayaranController", "GetUserIdByEmail", "ERROR", "Koneksi database gagal untuk '%s': %v", email, err)
@@ -1972,7 +1972,7 @@ func normalizePaymentMethod(raw string) (string, bool) {
 	}
 }
 
-func (c *ProsesPembayaranController) Checkout(userId int, rawMethod string) (int, error) {
+func (c *ProsesPembayaranController) SubmitPayment(userId int, rawMethod string) (int, error) {
 	if userId <= 0 {
 		LogStatus("ProsesPembayaranController", "Checkout", "FAILED", "User ID tidak valid: %d", userId)
 		return 0, fmt.Errorf("%w: user_id wajib diisi", ErrPaymentBadInput)
@@ -2030,7 +2030,7 @@ func (c *ProsesPembayaranController) Checkout(userId int, rawMethod string) (int
 	return int(id), nil
 }
 
-func (c *ProsesPembayaranController) ReviewTransaction(txId, adminId int, status, note string) (bool, error) {
+func (c *ProsesPembayaranController) ProcessPaymentResult(txId, adminId int, status, note string) (bool, error) {
 	if txId <= 0 {
 		return false, fmt.Errorf("%w: transaction_id wajib diisi", ErrPaymentBadInput)
 	}
@@ -2125,7 +2125,7 @@ func (c *ProsesPembayaranController) ReviewTransaction(txId, adminId int, status
 	return true, nil
 }
 
-func (c *ProsesPembayaranController) CancelUserTransaction(txId, userId int) (bool, error) {
+func (c *ProsesPembayaranController) BatalkanTransaksiPengguna(txId, userId int) (bool, error) {
 	if txId <= 0 || userId <= 0 {
 		return false, fmt.Errorf("%w: transaction_id dan user_id wajib diisi", ErrPaymentBadInput)
 	}
@@ -2172,7 +2172,7 @@ func (c *ProsesPembayaranController) CancelUserTransaction(txId, userId int) (bo
 	return true, nil
 }
 
-func (c *ProsesPembayaranController) GetUserTransactions(userId int) ([]TransaksiDTO, error) {
+func (c *ProsesPembayaranController) AmbilRiwayatPembayaran(userId int) ([]TransaksiDTO, error) {
 	if userId <= 0 {
 		return nil, fmt.Errorf("%w: user_id wajib diisi", ErrPaymentBadInput)
 	}
@@ -2208,11 +2208,11 @@ func (c *ProsesPembayaranController) GetUserTransactions(userId int) ([]Transaks
 	return list, nil
 }
 
-func (c *ProsesPembayaranController) GetAllTransactions() ([]TransaksiDTO, error) {
-	return c.GetAllTransactionsFiltered("", "")
+func (c *ProsesPembayaranController) AmbilSemuaTransaksi() ([]TransaksiDTO, error) {
+	return c.AmbilSemuaTransaksiTerfilter("", "")
 }
 
-func (c *ProsesPembayaranController) GetAllTransactionsFiltered(statusFilter, search string) ([]TransaksiDTO, error) {
+func (c *ProsesPembayaranController) AmbilSemuaTransaksiTerfilter(statusFilter, search string) ([]TransaksiDTO, error) {
 	whereParts := make([]string, 0)
 	params := make([]interface{}, 0)
 
@@ -2272,7 +2272,7 @@ func NewUserController() *UserController {
 	return &UserController{}
 }
 
-func (c *UserController) GetUserProfile(emailOrUsername string) (*UserDTO, error) {
+func (c *UserController) SearchUser(emailOrUsername string) (*UserDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("UserController", "GetUserProfile", "ERROR", "Koneksi database gagal untuk '%s': %v", emailOrUsername, err)
@@ -2307,7 +2307,7 @@ func (c *UserController) GetUserProfile(emailOrUsername string) (*UserDTO, error
 	return &u, nil
 }
 
-func (c *UserController) GetUserById(id int) (*UserDTO, error) {
+func (c *UserController) AmbilUserById(id int) (*UserDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("UserController", "GetUserById", "ERROR", "Koneksi database gagal untuk User ID %d: %v", id, err)
@@ -2340,7 +2340,7 @@ func (c *UserController) GetUserById(id int) (*UserDTO, error) {
 	return &u, nil
 }
 
-func (c *UserController) UpdateProfile(id int, newUsername, newEmail, newPassword string) (bool, error) {
+func (c *UserController) PerbaruiProfil(id int, newUsername, newEmail, newPassword string) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("UserController", "UpdateProfile", "ERROR", "Koneksi database gagal untuk User ID %d: %v", id, err)
@@ -2422,7 +2422,7 @@ func (c *UserController) UpdateProfile(id int, newUsername, newEmail, newPasswor
 	return true, nil
 }
 
-func (c *UserController) GetAllUsers() ([]UserDTO, error) {
+func (c *UserController) RequestDaftar() ([]UserDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("UserController", "GetAllUsers", "ERROR", "Koneksi database gagal: %v", err)
@@ -2458,7 +2458,7 @@ func (c *UserController) GetAllUsers() ([]UserDTO, error) {
 	return list, nil
 }
 
-func (c *UserController) CreateUserByAdmin(username, email, password, role string, isPremium bool) (bool, error) {
+func (c *UserController) TambahUser(username, email, password, role string, isPremium bool) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("UserController", "CreateUserByAdmin", "ERROR", "Koneksi database gagal: %v", err)
@@ -2480,7 +2480,7 @@ func (c *UserController) CreateUserByAdmin(username, email, password, role strin
 	return true, nil
 }
 
-func (c *UserController) UpdateUserByAdmin(id int, username, email, role string, isPremium *bool, password string) (bool, error) {
+func (c *UserController) SubmitData(id int, username, email, role string, isPremium *bool, password string) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("UserController", "UpdateUserByAdmin", "ERROR", "Koneksi database gagal untuk User ID %d: %v", id, err)
@@ -2563,7 +2563,7 @@ func (c *UserController) UpdateUserByAdmin(id int, username, email, role string,
 	return true, nil
 }
 
-func (c *UserController) DeleteUserByAdmin(id int) (bool, error) {
+func (c *UserController) DeleteUser(id int) (bool, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("UserController", "DeleteUserByAdmin", "ERROR", "Koneksi database gagal: %v", err)
@@ -2583,7 +2583,7 @@ func (c *UserController) DeleteUserByAdmin(id int) (bool, error) {
 	return false, nil
 }
 
-func (c *UserController) CheckUserActive(id int) (bool, string, error) {
+func (c *UserController) CekStatusAktifUser(id int) (bool, string, error) {
 	if id <= 0 {
 		return true, "", nil
 	}
@@ -2607,7 +2607,7 @@ func (c *UserController) CheckUserActive(id int) (bool, string, error) {
 
 var ErrSelfSuspend = errors.New("Tidak dapat menonaktifkan akun Anda sendiri yang sedang aktif.")
 
-func (c *UserController) SetUserActiveStatus(targetId, adminId int, isActive bool, reason string, suspendComics bool) (bool, int, error) {
+func (c *UserController) UbahStatusAktifUser(targetId, adminId int, isActive bool, reason string, suspendComics bool) (bool, int, error) {
 	if targetId <= 0 {
 		return false, 0, errors.New("ID pengguna wajib diisi.")
 	}
@@ -2681,7 +2681,7 @@ func NewProfilController() *ProfilController {
 	return &ProfilController{}
 }
 
-func (c *ProfilController) GetProfilePicture(idUser int) (*ProfilDTO, error) {
+func (c *ProfilController) AmbilFotoProfil(idUser int) (*ProfilDTO, error) {
 	if idUser <= 0 {
 		LogStatus("ProfilController", "GetProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
 		return nil, errors.New("ID pengguna tidak valid")
@@ -2715,7 +2715,7 @@ func (c *ProfilController) GetProfilePicture(idUser int) (*ProfilDTO, error) {
 	return &profile, nil
 }
 
-func (c *ProfilController) SetProfilePicture(idUser int, photoData []byte, mimeType string) (string, error) {
+func (c *ProfilController) SimpanFotoProfil(idUser int, photoData []byte, mimeType string) (string, error) {
 	if idUser <= 0 {
 		LogStatus("ProfilController", "SetProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
 		return "", errors.New("ID pengguna tidak valid")
@@ -2791,7 +2791,7 @@ func (c *ProfilController) SetProfilePicture(idUser int, photoData []byte, mimeT
 	return webPath, nil
 }
 
-func (c *ProfilController) DeleteProfilePicture(idUser int) (bool, error) {
+func (c *ProfilController) HapusFotoProfil(idUser int) (bool, error) {
 	if idUser <= 0 {
 		LogStatus("ProfilController", "DeleteProfilePicture", "FAILED", "ID pengguna tidak valid: %d", idUser)
 		return false, errors.New("ID pengguna tidak valid")
@@ -2832,7 +2832,7 @@ func NewComicViewsController() *ComicViewsController {
 	return &ComicViewsController{}
 }
 
-func (c *ComicViewsController) RecordView(idComic int, idPengguna *int) (bool, error) {
+func (c *ComicViewsController) CatatViewKomik(idComic int, idPengguna *int) (bool, error) {
 	if idComic <= 0 {
 		LogStatus("ComicViewsController", "RecordView", "FAILED", "ID komik tidak valid: %d", idComic)
 		return false, errors.New("ID komik tidak valid")
@@ -2860,7 +2860,7 @@ func (c *ComicViewsController) RecordView(idComic int, idPengguna *int) (bool, e
 	return true, nil
 }
 
-func (c *ComicViewsController) GetComicViews(idComic int) (int, error) {
+func (c *ComicViewsController) AmbilTotalViewKomik(idComic int) (int, error) {
 	if idComic <= 0 {
 		LogStatus("ComicViewsController", "GetComicViews", "FAILED", "ID komik tidak valid: %d", idComic)
 		return 0, errors.New("ID komik tidak valid")
@@ -2889,7 +2889,7 @@ func NewPengajuanKreatorController() *PengajuanKreatorController {
 	return &PengajuanKreatorController{}
 }
 
-func (c *PengajuanKreatorController) SubmitPengajuan(idPengguna int, alasan, pengalaman string) (*PengajuanKreatorDTO, error) {
+func (c *PengajuanKreatorController) KirimPengajuan(idPengguna int, alasan, pengalaman string) (*PengajuanKreatorDTO, error) {
 	if idPengguna <= 0 {
 		LogStatus("PengajuanKreatorController", "SubmitPengajuan", "FAILED", "ID pengguna tidak valid: %d", idPengguna)
 		return nil, errors.New("ID pengguna tidak valid")
@@ -2929,11 +2929,11 @@ func (c *PengajuanKreatorController) SubmitPengajuan(idPengguna int, alasan, pen
 	}
 
 	newID, _ := res.LastInsertId()
-	LogStatus("PengajuanKreatorController", "SubmitPengajuan", "SUCCESS", "Pengajuan kreator ID %d berhasil dikirim oleh user ID %d", newID, idPengguna)
-	return c.GetPengajuanByID(int(newID))
+	LogStatus("PengajuanKreatorController", "KirimPengajuan", "SUCCESS", "Pengajuan kreator ID %d berhasil dikirim oleh user ID %d", newID, idPengguna)
+	return c.AmbilPengajuanById(int(newID))
 }
 
-func (c *PengajuanKreatorController) GetPengajuanByID(idPengajuan int) (*PengajuanKreatorDTO, error) {
+func (c *PengajuanKreatorController) AmbilPengajuanById(idPengajuan int) (*PengajuanKreatorDTO, error) {
 	if idPengajuan <= 0 {
 		LogStatus("PengajuanKreatorController", "GetPengajuanByID", "FAILED", "ID pengajuan tidak valid: %d", idPengajuan)
 		return nil, errors.New("ID pengajuan tidak valid")
@@ -2969,7 +2969,7 @@ func (c *PengajuanKreatorController) GetPengajuanByID(idPengajuan int) (*Pengaju
 	return &item, nil
 }
 
-func (c *PengajuanKreatorController) GetPengajuanByUser(idPengguna int) (*PengajuanKreatorDTO, error) {
+func (c *PengajuanKreatorController) AmbilPengajuanByUser(idPengguna int) (*PengajuanKreatorDTO, error) {
 	if idPengguna <= 0 {
 		LogStatus("PengajuanKreatorController", "GetPengajuanByUser", "FAILED", "ID pengguna tidak valid: %d", idPengguna)
 		return nil, errors.New("ID pengguna tidak valid")
@@ -3006,7 +3006,7 @@ func (c *PengajuanKreatorController) GetPengajuanByUser(idPengguna int) (*Pengaj
 	return &item, nil
 }
 
-func (c *PengajuanKreatorController) GetAllPengajuan(statusFilter string) ([]PengajuanKreatorDTO, error) {
+func (c *PengajuanKreatorController) AmbilSemuaPengajuan(statusFilter string) ([]PengajuanKreatorDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("PengajuanKreatorController", "GetAllPengajuan", "FAILED", "Koneksi database gagal: %v", err)
@@ -3053,7 +3053,7 @@ func (c *PengajuanKreatorController) GetAllPengajuan(statusFilter string) ([]Pen
 	return list, nil
 }
 
-func (c *PengajuanKreatorController) ProcessPengajuan(idPengajuan int, nextStatus string) (bool, error) {
+func (c *PengajuanKreatorController) ProsesPengajuan(idPengajuan int, nextStatus string) (bool, error) {
 	if idPengajuan <= 0 {
 		LogStatus("PengajuanKreatorController", "ProcessPengajuan", "FAILED", "ID pengajuan tidak valid: %d", idPengajuan)
 		return false, errors.New("ID pengajuan tidak valid")
@@ -3131,31 +3131,31 @@ func (c *PengajuanKreatorController) ProcessPengajuan(idPengajuan int, nextStatu
 
 // Formulir() adalah operasi pengajuan pada alur Pembaca di SRS.
 func (c *PengajuanKreatorController) Formulir(idPengguna int, alasan, pengalaman string) (*PengajuanKreatorDTO, error) {
-	return c.SubmitPengajuan(idPengguna, alasan, pengalaman)
+	return c.KirimPengajuan(idPengguna, alasan, pengalaman)
 }
 
 // Verify() merepresentasikan verifikasi pengajuan kreator oleh Admin.
 func (c *PengajuanKreatorController) Verify(idPengajuan int, nextStatus string) (bool, error) {
-	return c.ProcessPengajuan(idPengajuan, nextStatus)
+	return c.ProsesPengajuan(idPengajuan, nextStatus)
 }
 
 func (c *PengajuanKreatorController) GetFormulirByID(idPengajuan int) (*PengajuanKreatorDTO, error) {
-	return c.GetPengajuanByID(idPengajuan)
+	return c.AmbilPengajuanById(idPengajuan)
 }
 
 func (c *PengajuanKreatorController) GetFormulirByUser(idPengguna int) (*PengajuanKreatorDTO, error) {
-	return c.GetPengajuanByUser(idPengguna)
+	return c.AmbilPengajuanByUser(idPengguna)
 }
 
 func (c *PengajuanKreatorController) GetAllFormulir(statusFilter string) ([]PengajuanKreatorDTO, error) {
-	return c.GetAllPengajuan(statusFilter)
+	return c.AmbilSemuaPengajuan(statusFilter)
 }
 
 func (c *PengajuanKreatorController) GetRiwayatUpgradeKreator() ([]UpgradeKreatorDTO, error) {
-	return c.GetAllUpgradeKreator()
+	return c.AmbilRiwayatUpgradeKreator()
 }
 
-func (c *PengajuanKreatorController) GetAllUpgradeKreator() ([]UpgradeKreatorDTO, error) {
+func (c *PengajuanKreatorController) AmbilRiwayatUpgradeKreator() ([]UpgradeKreatorDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		LogStatus("PengajuanKreatorController", "GetAllUpgradeKreator", "FAILED", "Koneksi database gagal: %v", err)
@@ -3215,7 +3215,7 @@ func (c *RekomendasiController) loadKomikCategoriesMap(conn *sql.DB) map[int][]s
 	return catMap
 }
 
-func (c *RekomendasiController) GetPersonalRecommendations(userID, limit int) ([]RekomendasiKomikDTO, string, error) {
+func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]RekomendasiKomikDTO, string, error) {
 	if limit <= 0 || limit > 20 {
 		limit = 8
 	}
@@ -3318,7 +3318,7 @@ func (c *RekomendasiController) GetPersonalRecommendations(userID, limit int) ([
 	return items, mode, nil
 }
 
-func (c *RekomendasiController) GetSimilarComics(comicID, limit int) ([]RekomendasiKomikDTO, error) {
+func (c *RekomendasiController) AmbilKomikSerupa(comicID, limit int) ([]RekomendasiKomikDTO, error) {
 	if comicID <= 0 {
 		LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "ID komik tidak valid: %d", comicID)
 		return nil, errors.New("ID komik tidak valid")

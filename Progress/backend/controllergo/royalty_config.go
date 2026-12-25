@@ -84,7 +84,7 @@ const royaltyConfigSelect = `
 	FROM konfigurasi_royalti
 `
 
-func (c *RoyaltyConfigController) GetEffectiveConfig(asOf time.Time) (RoyaltyConfigDTO, error) {
+func (c *RoyaltyConfigController) AmbilKonfigurasiAktif(asOf time.Time) (RoyaltyConfigDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		return RoyaltyConfigDTO{}, err
@@ -100,7 +100,7 @@ func (c *RoyaltyConfigController) GetEffectiveConfig(asOf time.Time) (RoyaltyCon
 	return config, err
 }
 
-func (c *RoyaltyConfigController) GetHistory() ([]RoyaltyConfigDTO, error) {
+func (c *RoyaltyConfigController) AmbilRiwayatKonfigurasi() ([]RoyaltyConfigDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		return nil, err
@@ -144,7 +144,7 @@ func (c *RoyaltyConfigController) isAdmin(adminID int) (bool, error) {
 	return role == "Admin", nil
 }
 
-func (c *RoyaltyConfigController) SaveConfig(adminID int, rpm, bookmarkBonus int64, sharePct int, effectiveFrom string) (RoyaltyConfigDTO, error) {
+func (c *RoyaltyConfigController) SimpanKonfigurasi(adminID int, rpm, bookmarkBonus int64, sharePct int, effectiveFrom string) (RoyaltyConfigDTO, error) {
 	effectiveDate, err := validateRoyaltyConfig(rpm, bookmarkBonus, sharePct, effectiveFrom, time.Now())
 	if err != nil {
 		return RoyaltyConfigDTO{}, err
@@ -216,7 +216,7 @@ func RoyaltyConfigHttpHandler(ctrl *RoyaltyConfigController) http.HandlerFunc {
 			asOf = parsed
 		}
 
-		config, err := ctrl.GetEffectiveConfig(asOf)
+		config, err := ctrl.AmbilKonfigurasiAktif(asOf)
 		if err != nil {
 			sendJSONError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -246,12 +246,12 @@ func AdminRoyaltyConfigHttpHandler(ctrl *RoyaltyConfigController) http.HandlerFu
 				return
 			}
 
-			history, err := ctrl.GetHistory()
+			history, err := ctrl.AmbilRiwayatKonfigurasi()
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			current, err := ctrl.GetEffectiveConfig(time.Now())
+			current, err := ctrl.AmbilKonfigurasiAktif(time.Now())
 			if err != nil {
 				sendJSONError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -287,7 +287,7 @@ func AdminRoyaltyConfigHttpHandler(ctrl *RoyaltyConfigController) http.HandlerFu
 				return
 			}
 
-			config, err := ctrl.SaveConfig(req.AdminID, req.RPM, req.BookmarkBonus, req.SharePct, req.EffectiveFrom)
+			config, err := ctrl.SimpanKonfigurasi(req.AdminID, req.RPM, req.BookmarkBonus, req.SharePct, req.EffectiveFrom)
 			if err != nil {
 				status := http.StatusInternalServerError
 				switch {

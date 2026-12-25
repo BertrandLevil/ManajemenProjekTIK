@@ -75,7 +75,7 @@ func main() {
 	mux.HandleFunc("/api/login", LoginHttpHandler(userCtrl))
 	mux.HandleFunc("/api/register", RegisterHttpHandler(registerCtrl))
 	mux.HandleFunc("/api/health", HealthHttpHandler())
-	mux.HandleFunc("/api/logout", userCtrl.LogoutHandler())
+	mux.HandleFunc("/api/logout", userCtrl.ProsesLogOut())
 	mux.HandleFunc("/api/admin/analysis", analysisCtrl.Handler())
 	mux.HandleFunc("/api/recommendations", rekomendasiCtrl.Handler())
 
