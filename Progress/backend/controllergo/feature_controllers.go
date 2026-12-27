@@ -3194,7 +3194,7 @@ func NewRekomendasiController() *RekomendasiController {
 	return &RekomendasiController{}
 }
 
-func (c *RekomendasiController) loadKomikCategoriesMap(conn *sql.DB) map[int][]string {
+func (c *RekomendasiController) loadKomikCategoriesMap(conn *sql.DB) (map[int][]string, error) {
 	catMap := make(map[int][]string)
 	rows, err := conn.Query(`
 		SELECT kk.id_komik, kat.nama_kategori
@@ -3202,18 +3202,53 @@ func (c *RekomendasiController) loadKomikCategoriesMap(conn *sql.DB) map[int][]s
 		JOIN kategori kat ON kat.id_kategori = kk.id_kategori
 		ORDER BY kat.nama_kategori ASC`)
 	if err != nil {
-		return catMap
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var komikID int
-		var katName string
-		if err := rows.Scan(&komikID, &katName); err == nil {
-			catMap[komikID] = append(catMap[komikID], katName)
+		var id int
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		catMap[id] = append(catMap[id], name)
+	}
+	return catMap, rows.Err()
+}
+
+// Match scores combine category overlap and rating; they are not probabilities.
+func recommendationScore(rating float64, categories []string, preferred map[string]bool) (float64, int) {
+	if rating < 0 {
+		rating = 0
+	}
+	if rating > 5 {
+		rating = 5
+	}
+	matched := make(map[string]bool)
+	for _, category := range categories {
+		key := strings.ToLower(strings.TrimSpace(category))
+		if key != "" && preferred[key] {
+			matched[key] = true
 		}
 	}
-	return catMap
+	if len(preferred) == 0 {
+		return 0.70 + 0.25*rating/5, 0
+	}
+	return 0.40 + 0.40*float64(len(matched))/float64(len(preferred)) + 0.15*rating/5, len(matched)
 }
+
+func categorySet(categories []string) map[string]bool {
+	set := make(map[string]bool)
+	for _, category := range categories {
+		key := strings.ToLower(strings.TrimSpace(category))
+		if key != "" {
+			set[key] = true
+		}
+	}
+	return set
+}
+
+var ErrRecommendationNotFound = errors.New("Komik tidak ditemukan")
 
 func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]RekomendasiKomikDTO, string, error) {
 	if limit <= 0 || limit > 20 {
@@ -3229,14 +3264,48 @@ func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]Reko
 	hasSignals := false
 	if userID > 0 {
 		var sigCount int
-		_ = conn.QueryRow(`
+		err = conn.QueryRow(`
 			SELECT (
 				(SELECT COUNT(*) FROM histori_baca WHERE id_pengguna = ?) +
 				(SELECT COUNT(*) FROM bookmark WHERE id_pengguna = ?)
 			)`, userID, userID).Scan(&sigCount)
+		if err != nil {
+			return nil, "popular", err
+		}
 		hasSignals = sigCount > 0
 	}
 
+	catMap, err := c.loadKomikCategoriesMap(conn)
+	if err != nil {
+		return nil, "popular", err
+	}
+	preferred := make(map[string]bool)
+	if hasSignals {
+		rows, err := conn.Query(`SELECT kat.nama_kategori FROM kategori kat
+			JOIN komik_kategori kk ON kk.id_kategori = kat.id_kategori
+			WHERE kk.id_komik IN (
+			 SELECT b.id_komik FROM histori_baca h JOIN bab b ON b.id_bab = h.id_bab WHERE h.id_pengguna = ?
+			 UNION SELECT id_komik FROM bookmark WHERE id_pengguna = ?
+			)`, userID, userID)
+		if err != nil {
+			return nil, "popular", err
+		}
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				rows.Close()
+				return nil, "popular", err
+			}
+			for key := range categorySet([]string{name}) {
+				preferred[key] = true
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, "popular", err
+		}
+	}
 	query := komikSelectCols + `
 		WHERE COALESCE(k.verification_status, 'Approved') = 'Approved'
 		AND COALESCE(k.is_active, 1) = 1
@@ -3272,7 +3341,6 @@ func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]Reko
 	}
 	defer rows.Close()
 
-	catMap := c.loadKomikCategoriesMap(conn)
 	items := make([]RekomendasiKomikDTO, 0)
 	for rows.Next() {
 		k, err := scanKomikDTO(rows)
@@ -3286,17 +3354,12 @@ func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]Reko
 			k.Categories = k.Genre
 		}
 
-		score := 0.72 + (k.RatingRataRata/5.0)*0.22
-		if score > 0.99 {
-			score = 0.99
-		}
+		score, matched := recommendationScore(k.RatingRataRata, k.Categories, preferred)
 		reason := "Komik populer berating tinggi"
-		if hasSignals {
-			reason = "Cocok dengan riwayat baca & bookmark kamu"
-			score = 0.78 + (k.RatingRataRata/5.0)*0.20
-			if score > 0.99 {
-				score = 0.99
-			}
+		if matched > 0 {
+			reason = "Kategori sesuai riwayat baca atau bookmark kamu"
+		} else if hasSignals {
+			reason = "Rekomendasi berdasarkan rating dan popularitas"
 		}
 
 		items = append(items, RekomendasiKomikDTO{
@@ -3339,12 +3402,20 @@ func (c *RekomendasiController) AmbilKomikSerupa(comicID, limit int) ([]Rekomend
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "Komik sumber ID %d tidak ditemukan", comicID)
-			return nil, errors.New("Komik tidak ditemukan")
+			return nil, ErrRecommendationNotFound
 		}
 		LogStatus("RekomendasiController", "GetSimilarComics", "FAILED", "Gagal membaca komik sumber ID %d: %v", comicID, err)
 		return nil, err
 	}
 
+	catMap, err := c.loadKomikCategoriesMap(conn)
+	if err != nil {
+		return nil, err
+	}
+	preferred := categorySet(catMap[comicID])
+	if len(preferred) == 0 {
+		preferred = categorySet([]string{targetCategory})
+	}
 	query := komikSelectCols + `
 		WHERE COALESCE(k.verification_status, 'Approved') = 'Approved'
 		AND COALESCE(k.is_active, 1) = 1
@@ -3369,7 +3440,6 @@ func (c *RekomendasiController) AmbilKomikSerupa(comicID, limit int) ([]Rekomend
 	}
 	defer rows.Close()
 
-	catMap := c.loadKomikCategoriesMap(conn)
 	items := make([]RekomendasiKomikDTO, 0)
 	for rows.Next() {
 		k, err := scanKomikDTO(rows)
@@ -3383,13 +3453,10 @@ func (c *RekomendasiController) AmbilKomikSerupa(comicID, limit int) ([]Rekomend
 			k.Categories = k.Genre
 		}
 
-		score := 0.74 + (k.RatingRataRata/5.0)*0.22
-		if score > 0.99 {
-			score = 0.99
-		}
-		reason := "Rekomendasi komik serupa dengan rating tinggi"
-		if strings.EqualFold(k.Category, targetCategory) {
-			reason = fmt.Sprintf("Kategori %s & genre serupa", k.Category)
+		score, matched := recommendationScore(k.RatingRataRata, k.Categories, preferred)
+		reason := "Rekomendasi berdasarkan rating"
+		if matched > 0 {
+			reason = "Memiliki kategori yang sama dengan komik ini"
 		}
 
 		items = append(items, RekomendasiKomikDTO{

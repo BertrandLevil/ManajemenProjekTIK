@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -141,14 +142,30 @@ func (c *RekomendasiController) Handler() http.HandlerFunc {
 			return
 		}
 
-		comicID, _ := strconv.Atoi(r.URL.Query().Get("comic_id"))
-		userID, _ := strconv.Atoi(r.URL.Query().Get("user_id"))
-		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		query := r.URL.Query()
+		parseID := func(key string) (int, bool) {
+			if !query.Has(key) {
+				return 0, true
+			}
+			v, err := strconv.Atoi(query.Get(key))
+			return v, err == nil && v > 0
+		}
+		comicID, validComic := parseID("comic_id")
+		userID, validUser := parseID("user_id")
+		limit, validLimit := parseID("limit")
+		if !validComic || !validUser || !validLimit || limit > 20 {
+			sendJSONError(w, http.StatusBadRequest, "Parameter comic_id, user_id, atau limit tidak valid.")
+			return
+		}
 
 		if comicID > 0 {
 			items, err := c.AmbilKomikSerupa(comicID, limit)
 			if err != nil {
-				sendJSONError(w, http.StatusInternalServerError, err.Error())
+				if errors.Is(err, ErrRecommendationNotFound) {
+					sendJSONError(w, http.StatusNotFound, err.Error())
+				} else {
+					sendJSONError(w, http.StatusInternalServerError, err.Error())
+				}
 				return
 			}
 			sendJSON(w, http.StatusOK, map[string]interface{}{
