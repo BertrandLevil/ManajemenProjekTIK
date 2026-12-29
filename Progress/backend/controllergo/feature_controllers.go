@@ -577,16 +577,16 @@ func (c *BabController) AmbilBabByKomik(idKomik, creatorId int) ([]BabDTO, error
 	}
 
 	query := `SELECT
-                b.id_bab,
-                b.id_komik,
-                b.nomor_bab,
-                b.tanggal_rilis,
-                COALESCE(k.title, '')
-              FROM bab b
-              LEFT JOIN komik k ON b.id_komik = k.id
-              WHERE b.id_komik = ?
-                AND (COALESCE(k.is_active, 1) = 1 OR k.creatorID = ?)
-              ORDER BY b.nomor_bab ASC`
+            b.id_bab,
+            b.id_komik,
+            b.nomor_bab,
+            b.tanggal_rilis,
+            COALESCE(k.nama_komik, '')
+          FROM bab b
+          LEFT JOIN komik k ON b.id_komik = k.id_komik
+          WHERE b.id_komik = ?
+            AND (COALESCE(k.is_active, 1) = 1 OR k.id_kreator = ?)
+          ORDER BY b.nomor_bab ASC`
 
 	rows, err := conn.Query(query, idKomik, creatorId)
 	if err != nil {
@@ -631,15 +631,15 @@ func (c *BabController) AmbilDetailBab(idBab int) (*BabDTO, error) {
 	}
 
 	query := `SELECT
-                b.id_bab,
-                b.id_komik,
-                b.nomor_bab,
-                b.tanggal_rilis,
-                COALESCE(k.title, '')
-              FROM bab b
-              LEFT JOIN komik k ON b.id_komik = k.id
-              WHERE b.id_bab = ?
-                AND COALESCE(k.is_active, 1) = 1`
+            b.id_bab,
+            b.id_komik,
+            b.nomor_bab,
+            b.tanggal_rilis,
+            COALESCE(k.nama_komik, '')
+          FROM bab b
+          LEFT JOIN komik k ON b.id_komik = k.id_komik
+          WHERE b.id_bab = ?
+            AND COALESCE(k.is_active, 1) = 1`
 
 	var b BabDTO
 
@@ -692,10 +692,16 @@ func (c *BabController) CekAksesBab(idBab, userId int) (ChapterAccessResult, err
 		isActive     int
 	)
 	err = conn.QueryRow(
-		`SELECT k.id, k.creatorID, COALESCE(k.is_premium, 0), COALESCE(k.free_chapters, 0), b.nomor_bab, COALESCE(k.is_active, 1)
-		 FROM bab b
-		 JOIN komik k ON b.id_komik = k.id
-		 WHERE b.id_bab = ?`,
+		`SELECT
+        k.id_komik,
+        k.id_kreator,
+        COALESCE(k.is_premium, 0),
+        COALESCE(k.free_chapters, 0),
+        b.nomor_bab,
+        COALESCE(k.is_active, 1)
+     FROM bab b
+     JOIN komik k ON b.id_komik = k.id_komik
+     WHERE b.id_bab = ?`,
 		idBab,
 	).Scan(&comicId, &creatorId, &isKomikPrem, &freeChapters, &nomorBab, &isActive)
 	if err != nil {
@@ -900,30 +906,34 @@ func parseStringArrayJSON(raw string) []string {
 	return out
 }
 
-const komikSelectCols = `SELECT k.id, k.creatorID, COALESCE(u.username, '') AS nama_kreator,
-                 k.title, COALESCE(NULLIF(k.author, ''), COALESCE(u.username, '')) AS author,
-                 COALESCE(k.description, '') AS deskripsi,
-                 COALESCE(CAST(k.studio AS CHAR), '-') AS nama_studio,
-                 COALESCE(NULLIF(k.category, ''), 'Komik') AS category,
-                 COALESCE(CAST(k.genre AS CHAR), '[]') AS genre_json,
-                 COALESCE(NULLIF(k.color, ''), '#8b5cf6') AS color,
-                 COALESCE(NULLIF(k.status, ''), 'On-going') AS status,
-                 COALESCE(k.cover, '') AS cover,
-                 COALESCE(k.is_active, 1) AS is_active,
-                 COALESCE(k.isTrending, 0) AS is_trending,
-                 COALESCE(k.isPopular, 0) AS is_popular,
-                 COALESCE(k.is_premium, 0) AS is_premium,
-                 COALESCE(k.free_chapters, 0) AS free_chapters,
-                 k.rating,
-                 (SELECT COUNT(*) FROM bab b WHERE b.id_komik = k.id) AS total_bab,
-                 COALESCE(k.verification_status, 'Approved') AS verification_status,
-                 COALESCE(k.verification_note, '') AS verification_note,
-                 k.verified_by,
-                 COALESCE(adm.username, '') AS verified_by_name,
-                 COALESCE(DATE_FORMAT(k.verified_at, '%Y-%m-%d %H:%i:%s'), '') AS verified_at
-                 FROM komik k
-                 LEFT JOIN pengguna u ON k.creatorID = u.id_pengguna
-                 LEFT JOIN pengguna adm ON k.verified_by = adm.id_pengguna `
+const komikSelectCols = `SELECT
+    k.id_komik,
+    k.id_kreator,
+    COALESCE(u.username, '') AS nama_kreator,
+    k.nama_komik,
+    COALESCE(u.username, '') AS author,
+    COALESCE(k.deskripsi, '') AS deskripsi,
+    COALESCE(k.nama_studio, '-') AS nama_studio,
+    'Komik' AS category,
+    '[]' AS genre_json,
+    '#8b5cf6' AS color,
+    'On-going' AS status,
+    '' AS cover,
+    COALESCE(k.is_active, 1) AS is_active,
+    0 AS is_trending,
+    0 AS is_popular,
+    COALESCE(k.is_premium, 0) AS is_premium,
+    COALESCE(k.free_chapters, 0) AS free_chapters,
+    COALESCE(k.rating_rata_rata, 0) AS rating_rata_rata,
+    (SELECT COUNT(*) FROM bab b WHERE b.id_komik = k.id_komik) AS total_bab,
+    COALESCE(k.verification_status, 'Pending') AS verification_status,
+    COALESCE(k.verification_note, '') AS verification_note,
+    k.verified_by,
+    COALESCE(adm.username, '') AS verified_by_name,
+    COALESCE(DATE_FORMAT(k.verified_at, '%Y-%m-%d %H:%i:%s'), '') AS verified_at
+    FROM komik k
+    LEFT JOIN pengguna u ON k.id_kreator = u.id_pengguna
+    LEFT JOIN pengguna adm ON k.verified_by = adm.id_pengguna `
 
 func scanKomikDTO(scanner interface {
 	Scan(dest ...interface{}) error
@@ -980,38 +990,46 @@ func (c *KomikController) RequestKomikListFiltered(search, kategori, sortBy, ver
 	var params []interface{}
 
 	if strings.TrimSpace(search) != "" {
-		sqlQuery += "AND (LOWER(k.title) LIKE LOWER(?) OR LOWER(COALESCE(k.author, '')) LIKE LOWER(?) OR LOWER(COALESCE(u.username, '')) LIKE LOWER(?) OR LOWER(COALESCE(k.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(CAST(k.studio AS CHAR), '')) LIKE LOWER(?)) "
+		sqlQuery += `AND (
+            LOWER(k.nama_komik) LIKE LOWER(?)
+            OR LOWER(COALESCE(u.username, '')) LIKE LOWER(?)
+            OR LOWER(COALESCE(k.deskripsi, '')) LIKE LOWER(?)
+            OR LOWER(COALESCE(k.nama_studio, '')) LIKE LOWER(?)
+        ) `
+
 		pat := "%" + strings.TrimSpace(search) + "%"
-		params = append(params, pat, pat, pat, pat, pat)
+		params = append(params, pat, pat, pat, pat)
 	}
 
 	if strings.TrimSpace(kategori) != "" {
-		sqlQuery += `AND (LOWER(COALESCE(k.category, '')) = LOWER(?) OR k.id IN (
-            SELECT kk.id_komik FROM komik_kategori kk
+		sqlQuery += `AND k.id_komik IN (
+            SELECT kk.id_komik
+            FROM komik_kategori kk
             JOIN kategori kat ON kk.id_kategori = kat.id_kategori
-            WHERE LOWER(kat.nama_kategori) = LOWER(?) OR kk.id_kategori = ?
-        )) `
-		params = append(params, strings.TrimSpace(kategori), strings.TrimSpace(kategori), strings.TrimSpace(kategori))
+            WHERE LOWER(kat.nama_kategori) = LOWER(?)
+               OR kk.id_kategori = ?
+        ) `
+		params = append(params, strings.TrimSpace(kategori), strings.TrimSpace(kategori))
 	}
 
 	if creatorId > 0 {
-		sqlQuery += "AND k.creatorID = ? "
+		sqlQuery += "AND k.id_kreator = ? "
 		params = append(params, creatorId)
 	} else {
 		sqlQuery += "AND COALESCE(k.is_active, 1) = 1 "
 	}
 
 	if vs := strings.TrimSpace(verificationStatus); vs != "" && !strings.EqualFold(vs, "all") {
-		sqlQuery += "AND LOWER(COALESCE(k.verification_status, 'Approved')) = LOWER(?) "
+		sqlQuery += "AND LOWER(COALESCE(k.verification_status, 'Pending')) = LOWER(?) "
 		params = append(params, vs)
 	}
 
 	if sortBy == "rating" || sortBy == "popular" {
-		sqlQuery += "ORDER BY k.rating DESC, k.id DESC"
+		sqlQuery += "ORDER BY k.rating_rata_rata DESC, k.id_komik DESC"
 	} else if sortBy == "title" || sortBy == "az" {
-		sqlQuery += "ORDER BY k.title ASC"
+		sqlQuery += "ORDER BY k.nama_komik ASC"
 	} else {
-		sqlQuery += "ORDER BY k.id DESC"
+		sqlQuery += "ORDER BY k.id_komik DESC"
 	}
 
 	rows, err := conn.Query(sqlQuery, params...)
@@ -1022,6 +1040,7 @@ func (c *KomikController) RequestKomikListFiltered(search, kategori, sortBy, ver
 	defer rows.Close()
 
 	list := make([]KomikDTO, 0)
+
 	for rows.Next() {
 		k, err := scanKomikDTO(rows)
 		if err != nil {
@@ -1031,21 +1050,32 @@ func (c *KomikController) RequestKomikListFiltered(search, kategori, sortBy, ver
 		list = append(list, k)
 	}
 
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
 	for i := range list {
-		catRows, err := conn.Query(`SELECT kat.nama_kategori FROM komik_kategori kk
-                                    JOIN kategori kat ON kk.id_kategori = kat.id_kategori
-                                    WHERE kk.id_komik = ?`, list[i].IdKomik)
+		catRows, err := conn.Query(`
+            SELECT kat.nama_kategori
+            FROM komik_kategori kk
+            JOIN kategori kat ON kk.id_kategori = kat.id_kategori
+            WHERE kk.id_komik = ?`, list[i].IdKomik)
+
 		if err == nil {
 			for catRows.Next() {
 				var catName string
-				_ = catRows.Scan(&catName)
-				list[i].Categories = append(list[i].Categories, catName)
+				if err := catRows.Scan(&catName); err == nil {
+					list[i].Categories = append(list[i].Categories, catName)
+				}
 			}
 			catRows.Close()
 		}
 	}
 
-	LogStatus("KomikController", "RequestKomikList", "SUCCESS", "Berhasil mengambil %d komik (search='%s', kategori='%s', sortBy='%s', verification='%s')", len(list), search, kategori, sortBy, verificationStatus)
+	LogStatus("KomikController", "RequestKomikList", "SUCCESS",
+		"Berhasil mengambil %d komik (search='%s', kategori='%s', sortBy='%s', verification='%s')",
+		len(list), search, kategori, sortBy, verificationStatus)
+
 	return list, nil
 }
 

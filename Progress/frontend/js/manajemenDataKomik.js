@@ -2055,16 +2055,36 @@ export function frontManajemenDataKomik() {
         renderLoadingSkeleton();
 
         try {
-            const response = await fetch(`${apiBase}/api/comics?creator_id=${encodeURIComponent(creatorId)}`);
+            console.log("API Base:", apiBase);
+            console.log("Creator ID:", creatorId);
+
+            const response = await fetch(
+                `${apiBase}/api/comics?creator_id=${encodeURIComponent(creatorId)}`
+            );
+        
+            console.log("HTTP Status:", response.status);
+        
+            const responseText = await response.text();
+            console.log("Respons Backend:", responseText);
+        
+            let apiRes;
+        
+            try {
+                apiRes = JSON.parse(responseText);
+            } catch (error) {
+                throw new Error("Backend tidak mengirim JSON yang valid.");
+            }
+        
+            console.log("JSON Backend:", apiRes);
+        
             if (!response.ok) {
-                throw new Error("Gagal mengambil data komik dari backend.");
+                throw new Error(apiRes.message || `HTTP Error ${response.status}`);
             }
-
-            const apiRes = await response.json();
+        
             if (!apiRes.success || !Array.isArray(apiRes.data)) {
-                throw new Error("Format respons backend tidak valid.");
+                throw new Error(apiRes.message || "Format respons backend tidak sesuai.");
             }
-
+        
             const metaCache = readMetaCache();
 
             allComics = apiRes.data.map(apiComic => {
@@ -2179,7 +2199,6 @@ export function frontManajemenDataKomik() {
                     .join("");
             }
         } catch {
-            // Keep default static options if backend is unreachable
         }
     }
 
