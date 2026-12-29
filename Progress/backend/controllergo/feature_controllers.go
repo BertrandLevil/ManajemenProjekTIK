@@ -1079,6 +1079,164 @@ func (c *KomikController) RequestKomikListFiltered(search, kategori, sortBy, ver
 	return list, nil
 }
 
+func (c *KomikController) RequestKomikTrending() ([]KomikDTO, error) {
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("KomikController", "RequestKomikTrending", "ERROR",
+			"Koneksi database gagal: %v", err)
+		return nil, err
+	}
+
+	sqlQuery := komikSelectCols + `
+        JOIN (
+            SELECT
+                b.id_komik,
+                COUNT(DISTINCT h.id_pengguna) AS total_pembaca
+            FROM histori_baca h
+            JOIN bab b ON h.id_bab = b.id_bab
+            WHERE h.tanggal_baca >= NOW() - INTERVAL 7 DAY
+              AND h.tanggal_baca <= NOW()
+            GROUP BY b.id_komik
+        ) trending ON trending.id_komik = k.id_komik
+        WHERE k.is_active = 1
+          AND k.verification_status = 'Approved'
+        ORDER BY trending.total_pembaca DESC, k.id_komik DESC
+    `
+
+	rows, err := conn.Query(sqlQuery)
+	if err != nil {
+		LogStatus("KomikController", "RequestKomikTrending", "ERROR",
+			"Gagal mengambil komik Trending: %v", err)
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]KomikDTO, 0)
+
+	for rows.Next() {
+		komik, err := scanKomikDTO(rows)
+		if err != nil {
+			LogStatus("KomikController", "RequestKomikTrending", "ERROR",
+				"Gagal scan komik Trending: %v", err)
+			return nil, err
+		}
+
+		list = append(list, komik)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	for i := range list {
+		list[i].Categories = make([]string, 0)
+
+		catRows, err := conn.Query(`
+            SELECT kat.nama_kategori
+            FROM komik_kategori kk
+            JOIN kategori kat ON kk.id_kategori = kat.id_kategori
+            WHERE kk.id_komik = ?`,
+			list[i].IdKomik,
+		)
+
+		if err != nil {
+			continue
+		}
+
+		for catRows.Next() {
+			var catName string
+			if err := catRows.Scan(&catName); err == nil {
+				list[i].Categories = append(list[i].Categories, catName)
+			}
+		}
+
+		catRows.Close()
+	}
+
+	LogStatus("KomikController", "RequestKomikTrending", "SUCCESS",
+		"Berhasil mengambil %d komik Trending", len(list))
+
+	return list, nil
+}
+
+func (c *KomikController) RequestKomikPopular() ([]KomikDTO, error) {
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("KomikController", "RequestKomikPopular", "ERROR",
+			"Koneksi database gagal: %v", err)
+		return nil, err
+	}
+
+	sqlQuery := komikSelectCols + `
+        JOIN (
+            SELECT
+                b.id_komik,
+                COUNT(DISTINCT h.id_pengguna) AS total_pembaca
+            FROM histori_baca h
+            JOIN bab b ON h.id_bab = b.id_bab
+            GROUP BY b.id_komik
+        ) popular ON popular.id_komik = k.id_komik
+        WHERE k.is_active = 1
+          AND k.verification_status = 'Approved'
+        ORDER BY popular.total_pembaca DESC, k.id_komik DESC
+    `
+
+	rows, err := conn.Query(sqlQuery)
+	if err != nil {
+		LogStatus("KomikController", "RequestKomikPopular", "ERROR",
+			"Gagal mengambil komik Populer: %v", err)
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]KomikDTO, 0)
+
+	for rows.Next() {
+		komik, err := scanKomikDTO(rows)
+		if err != nil {
+			LogStatus("KomikController", "RequestKomikPopular", "ERROR",
+				"Gagal scan komik Populer: %v", err)
+			return nil, err
+		}
+
+		list = append(list, komik)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	for i := range list {
+		list[i].Categories = make([]string, 0)
+
+		catRows, err := conn.Query(`
+            SELECT kat.nama_kategori
+            FROM komik_kategori kk
+            JOIN kategori kat ON kk.id_kategori = kat.id_kategori
+            WHERE kk.id_komik = ?`,
+			list[i].IdKomik,
+		)
+
+		if err != nil {
+			continue
+		}
+
+		for catRows.Next() {
+			var catName string
+			if err := catRows.Scan(&catName); err == nil {
+				list[i].Categories = append(list[i].Categories, catName)
+			}
+		}
+
+		catRows.Close()
+	}
+
+	LogStatus("KomikController", "RequestKomikPopular", "SUCCESS",
+		"Berhasil mengambil %d komik Populer", len(list))
+
+	return list, nil
+}
+
 func (c *KomikController) Load(id int) (*KomikDTO, error) {
 	conn, err := GetConnection()
 	if err != nil {
@@ -1142,9 +1300,9 @@ func (c *KomikController) SubmitDataKomikWithOptions(idKreator int, title, autho
 	cover = persistCoverDataURLIfNeeded(cover)
 
 	res, err := conn.Exec(`INSERT INTO komik
-		(creatorID, title, author, description, studio, category, genre, color, status, cover, is_premium, free_chapters, rating, verification_status)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00, 'Pending')`,
-		idKreator, title, author, desc, normalizeJSONField(studio), category, normalizeJSONField(genre), color, status, cover, isPremInt, freeChapters)
+    (id_kreator, nama_komik, deskripsi, nama_studio, is_premium, free_chapters, verification_status)
+    VALUES (?, ?, ?, ?, ?, ?, 'Pending')`,
+		idKreator, title, desc, studio, isPremInt, freeChapters)
 	if err != nil {
 		LogStatus("KomikController", "CreateKomik", "ERROR", "Gagal insert komik '%s': %v", title, err)
 		return 0, err
@@ -1440,7 +1598,7 @@ func (c *KomikController) VerifikasiKomikDenganKeputusan(comicId, adminId int, d
 	}
 
 	var existingId int
-	err = conn.QueryRow("SELECT id FROM komik WHERE id = ?", comicId).Scan(&existingId)
+	err = conn.QueryRow("SELECT id_komik FROM komik WHERE id_komik = ?", comicId).Scan(&existingId)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			LogStatus("KomikController", "VerifyKomik", "NOT_FOUND", "Komik ID %d tidak ditemukan", comicId)
@@ -1457,7 +1615,7 @@ func (c *KomikController) VerifikasiKomikDenganKeputusan(comicId, adminId int, d
 
 	if normalizedStatus == "Pending" {
 		_, err = conn.Exec(
-			`UPDATE komik SET verification_status = 'Pending', verification_note = ?, verified_by = NULL, verified_at = NULL WHERE id = ?`,
+			`UPDATE komik SET verification_status = 'Pending', verification_note = ?, verified_by = NULL, verified_at = NULL WHERE id_komik = ?`,
 			noteArg, comicId,
 		)
 	} else {
