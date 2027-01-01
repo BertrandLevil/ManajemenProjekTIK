@@ -1,6 +1,7 @@
 import { getApiBase, getAllComics, mapApiComicToLocal, syncComicsFromServer } from "./comicData.js";
 import { comicCard } from "./comicsCard.js";
 import { header, setupSidebar } from "./header.js";
+import { showActionNotice } from "./actionStatus.js";
 import { updateThemeButton } from "./theme.js";
 
 const REC_CLICKS_PREFIX = "comicid_rec_clicks_";
@@ -404,9 +405,22 @@ export async function fetchPersonalRecommendations({ limit = DEFAULT_HOME_LIMIT,
 
     const signals = collectLocalUserSignals(session, allComics, serverHistoryIds);
 
-    // If backend returned items, enrich each item with catalog metadata & AI explanation
-    if (backendResult && backendResult.data.length > 0) {
+    // Backend responded successfully
+    if (backendResult !== null) {
         const backendMode = String(backendResult.mode || "").toLowerCase();
+
+        // Histori baca kosong -> rekomendasi komik kosong (jangan tampilkan fallback)
+        if (backendResult.data.length === 0) {
+            return {
+                items: [],
+                mode: backendMode || "empty",
+                isPersonalized: false,
+                isLoggedIn: session.isLoggedIn,
+                fromBackend: true,
+                isFallback: false
+            };
+        }
+
         const enriched = backendResult.data
             .map(raw => {
                 const id = Number(raw.id || raw.id_komik);
@@ -442,11 +456,19 @@ export async function fetchPersonalRecommendations({ limit = DEFAULT_HOME_LIMIT,
             mode,
             isPersonalized: signals.hasSignals || backendMode === "hybrid" || backendMode === "personalized",
             isLoggedIn: session.isLoggedIn,
-            fromBackend: true
+            fromBackend: true,
+            isFallback: false
         };
     }
 
-    // Fallback when backend is offline or returns empty
+    // Fallback when system cannot fetch recommendation data from backend
+    showActionNotice(
+        "Menampilkan rekomendasi fallback",
+        "Sistem tidak dapat mengambil data rekomendasi dari server. Menampilkan rekomendasi cadangan.",
+        "warning",
+        4500
+    );
+
     const candidates = allComics.filter(c => {
         const cid = Number(c.id);
         if (signals.dislikedIds.has(cid)) return false;
@@ -470,10 +492,11 @@ export async function fetchPersonalRecommendations({ limit = DEFAULT_HOME_LIMIT,
 
     return {
         items: buildDiversifiedRotation(scored, limit, rotation),
-        mode: signals.hasSignals ? "personalized-local" : "popular-local",
+        mode: "fallback",
         isPersonalized: signals.hasSignals,
         isLoggedIn: session.isLoggedIn,
-        fromBackend: false
+        fromBackend: false,
+        isFallback: true
     };
 }
 
@@ -593,11 +616,15 @@ export async function mountHomeRecommendations(containerId = "home-recommendatio
     const currentVersion = ++homeMountVersion;
 
     const renderShell = (bodyHtml, meta = {}) => {
-        const eyebrowText = meta.isPersonalized
-            ? "SESUAI MINATMU"
-            : meta.isLoggedIn
-                ? "PILIHAN UNTUKMU"
-                : "PILIHAN TERBAIK";
+        const eyebrowText = meta.isFallback
+            ? "REKOMENDASI FALLBACK"
+            : meta.isPersonalized
+                ? "SESUAI MINATMU"
+                : meta.mode === "empty"
+                    ? "BELUM ADA RIWAYAT BACA"
+                    : meta.isLoggedIn
+                        ? "PILIHAN UNTUKMU"
+                        : "PILIHAN TERBAIK";
 
         container.innerHTML = `
             <section class="content-section rec-section" id="recommendations" aria-labelledby="rec-home-title">
@@ -629,8 +656,11 @@ export async function mountHomeRecommendations(containerId = "home-recommendatio
         }
 
         if (!result.items.length) {
+            const emptyMsg = result.mode === "empty"
+                ? "Belum ada rekomendasi komik. Baca komik terlebih dahulu untuk mendapatkan rekomendasi yang sesuai minatmu."
+                : "Belum ada rekomendasi komik yang tersedia saat ini.";
             renderShell(
-                `<p class="empty-results">Belum ada rekomendasi komik yang tersedia saat ini.</p>`,
+                `<p class="empty-results">${escapeHTML(emptyMsg)}</p>`,
                 result
             );
             return;
@@ -682,7 +712,10 @@ export async function frontRecommendations() {
         if (!document.getElementById("recommendations-page-content")) return;
 
         if (!result.items.length) {
-            contentEl.innerHTML = `<p class="trending-empty">Belum ada rekomendasi komik yang tersedia saat ini.</p>`;
+            const emptyMsg = result.mode === "empty"
+                ? "Belum ada rekomendasi komik. Baca komik terlebih dahulu untuk mendapatkan rekomendasi yang sesuai minatmu."
+                : "Belum ada rekomendasi komik yang tersedia saat ini.";
+            contentEl.innerHTML = `<p class="trending-empty">${escapeHTML(emptyMsg)}</p>`;
             return;
         }
 

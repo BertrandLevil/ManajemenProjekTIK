@@ -3443,66 +3443,72 @@ func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]Reko
 		limit = 8
 	}
 
-	conn, err := GetConnection()
-	if err != nil {
-		LogStatus("RekomendasiController", "GetPersonalRecommendations", "FAILED", "Koneksi database gagal untuk User ID %d: %v", userID, err)
-		return nil, "popular", err
+	if userID <= 0 {
+		LogStatus("RekomendasiController", "RequestRecommendation", "SUCCESS", "Pengguna belum login / histori baca kosong; rekomendasi dikosongkan")
+		return []RekomendasiKomikDTO{}, "empty", nil
 	}
 
-	hasSignals := false
-	if userID > 0 {
-		var sigCount int
-		err = conn.QueryRow(`
-			SELECT (
-				(SELECT COUNT(*) FROM histori_baca WHERE id_pengguna = ?) +
-				(SELECT COUNT(*) FROM bookmark WHERE id_pengguna = ?)
-			)`, userID, userID).Scan(&sigCount)
-		if err != nil {
-			return nil, "popular", err
-		}
-		hasSignals = sigCount > 0
+	conn, err := GetConnection()
+	if err != nil {
+		LogStatus("RekomendasiController", "RequestRecommendation", "FAILED", "Koneksi database gagal untuk User ID %d: %v", userID, err)
+		return nil, "error", err
+	}
+
+	var readHistoryCount int
+	err = conn.QueryRow(`SELECT COUNT(*) FROM histori_baca WHERE id_pengguna = ?`, userID).Scan(&readHistoryCount)
+	if err != nil {
+		LogStatus("RekomendasiController", "RequestRecommendation", "FAILED", "Gagal memeriksa histori baca User ID %d: %v", userID, err)
+		return nil, "error", err
+	}
+
+	if readHistoryCount == 0 {
+		LogStatus("RekomendasiController", "RequestRecommendation", "SUCCESS", "User ID %d belum memiliki histori baca; rekomendasi komik dikosongkan", userID)
+		return []RekomendasiKomikDTO{}, "empty", nil
 	}
 
 	catMap, err := c.loadKomikCategoriesMap(conn)
 	if err != nil {
-		return nil, "popular", err
+		LogStatus("RekomendasiController", "RequestRecommendation", "FAILED", "Gagal memuat peta kategori komik untuk User ID %d: %v", userID, err)
+		return nil, "error", err
 	}
 	preferred := make(map[string]bool)
-	if hasSignals {
-		rows, err := conn.Query(`SELECT kat.nama_kategori FROM kategori kat
-			JOIN komik_kategori kk ON kk.id_kategori = kat.id_kategori
-			WHERE kk.id_komik IN (
-			 SELECT b.id_komik FROM histori_baca h JOIN bab b ON b.id_bab = h.id_bab WHERE h.id_pengguna = ?
-			 UNION SELECT id_komik FROM bookmark WHERE id_pengguna = ?
-			)`, userID, userID)
-		if err != nil {
-			return nil, "popular", err
+	prefRows, err := conn.Query(`SELECT DISTINCT kat.nama_kategori FROM kategori kat
+		JOIN komik_kategori kk ON kk.id_kategori = kat.id_kategori
+		WHERE kk.id_komik IN (
+			SELECT b.id_komik FROM histori_baca h JOIN bab b ON b.id_bab = h.id_bab WHERE h.id_pengguna = ?
+			UNION SELECT id_komik FROM bookmark WHERE id_pengguna = ?
+		)`, userID, userID)
+	if err != nil {
+		LogStatus("RekomendasiController", "RequestRecommendation", "FAILED", "Gagal memuat preferensi kategori User ID %d: %v", userID, err)
+		return nil, "error", err
+	}
+	for prefRows.Next() {
+		var name string
+		if err := prefRows.Scan(&name); err != nil {
+			prefRows.Close()
+			LogStatus("RekomendasiController", "RequestRecommendation", "FAILED", "Gagal scan preferensi kategori User ID %d: %v", userID, err)
+			return nil, "error", err
 		}
-		for rows.Next() {
-			var name string
-			if err := rows.Scan(&name); err != nil {
-				rows.Close()
-				return nil, "popular", err
-			}
-			for key := range categorySet([]string{name}) {
-				preferred[key] = true
-			}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, "popular", err
+		for key := range categorySet([]string{name}) {
+			preferred[key] = true
 		}
 	}
+	err = prefRows.Err()
+	prefRows.Close()
+	if err != nil {
+		LogStatus("RekomendasiController", "RequestRecommendation", "FAILED", "Error baris preferensi kategori User ID %d: %v", userID, err)
+		return nil, "error", err
+	}
+
 	query := komikSelectCols + `
 		WHERE COALESCE(k.verification_status, 'Approved') = 'Approved'
 		AND COALESCE(k.is_active, 1) = 1
-		AND (? <= 0 OR k.id NOT IN (
+		AND k.id NOT IN (
 			SELECT rb.id_komik FROM histori_baca hb
 			JOIN bab rb ON rb.id_bab = hb.id_bab WHERE hb.id_pengguna = ?
-		))
+		)
 		ORDER BY
-		CASE WHEN ? > 0 THEN (
+		(
 			SELECT COUNT(*) FROM komik_kategori target
 			WHERE target.id_komik = k.id AND target.id_kategori IN (
 				SELECT source.id_kategori
@@ -3516,16 +3522,16 @@ func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]Reko
 				JOIN komik_kategori bm_kat ON bm_kat.id_komik = bm.id_komik
 				WHERE bm.id_pengguna = ?
 			)
-		) ELSE 0 END DESC,
+		) DESC,
 		k.rating DESC,
 		(SELECT COUNT(*) FROM comic_views cv WHERE cv.id_comic = k.id) DESC,
 		k.id DESC
 		LIMIT ?`
 
-	rows, err := conn.Query(query, userID, userID, userID, userID, userID, limit)
+	rows, err := conn.Query(query, userID, userID, userID, limit)
 	if err != nil {
-		LogStatus("RekomendasiController", "GetPersonalRecommendations", "FAILED", "Gagal query rekomendasi User ID %d: %v", userID, err)
-		return nil, "popular", err
+		LogStatus("RekomendasiController", "RequestRecommendation", "FAILED", "Gagal query rekomendasi User ID %d: %v", userID, err)
+		return nil, "error", err
 	}
 	defer rows.Close()
 
@@ -3533,8 +3539,8 @@ func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]Reko
 	for rows.Next() {
 		k, err := scanKomikDTO(rows)
 		if err != nil {
-			LogStatus("RekomendasiController", "GetPersonalRecommendations", "FAILED", "Gagal scan rekomendasi User ID %d: %v", userID, err)
-			return nil, "popular", err
+			LogStatus("RekomendasiController", "RequestRecommendation", "FAILED", "Gagal scan rekomendasi User ID %d: %v", userID, err)
+			return nil, "error", err
 		}
 		if cats, ok := catMap[k.IdKomik]; ok && len(cats) > 0 {
 			k.Categories = cats
@@ -3543,11 +3549,9 @@ func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]Reko
 		}
 
 		score, matched := recommendationScore(k.RatingRataRata, k.Categories, preferred)
-		reason := "Komik populer berating tinggi"
+		reason := "Rekomendasi berdasarkan rating dan popularitas"
 		if matched > 0 {
 			reason = "Kategori sesuai riwayat baca atau bookmark kamu"
-		} else if hasSignals {
-			reason = "Rekomendasi berdasarkan rating dan popularitas"
 		}
 
 		items = append(items, RekomendasiKomikDTO{
@@ -3557,16 +3561,12 @@ func (c *RekomendasiController) RequestRecommendation(userID, limit int) ([]Reko
 		})
 	}
 	if err := rows.Err(); err != nil {
-		LogStatus("RekomendasiController", "GetPersonalRecommendations", "FAILED", "Error baris rekomendasi User ID %d: %v", userID, err)
-		return nil, "popular", err
+		LogStatus("RekomendasiController", "RequestRecommendation", "FAILED", "Error baris rekomendasi User ID %d: %v", userID, err)
+		return nil, "error", err
 	}
 
-	mode := "popular"
-	if hasSignals {
-		mode = "personalized"
-	}
-	LogStatus("RekomendasiController", "GetPersonalRecommendations", "SUCCESS", "Berhasil mengambil %d rekomendasi komik untuk User ID %d (mode: %s)", len(items), userID, mode)
-	return items, mode, nil
+	LogStatus("RekomendasiController", "RequestRecommendation", "SUCCESS", "Berhasil mengambil %d rekomendasi komik untuk User ID %d (mode: personalized)", len(items), userID)
+	return items, "personalized", nil
 }
 
 func (c *RekomendasiController) AmbilKomikSerupa(comicID, limit int) ([]RekomendasiKomikDTO, error) {

@@ -1,5 +1,6 @@
 import { comics as defaultComics } from "./data.js";
 import { header, setupSidebar } from "./header.js";
+import { showActionNotice } from "./actionStatus.js";
 import { frontReview } from "./review.js";
 import { getApiBase, getAllComics, mapApiComicToLocal, normalizeVerificationStatus } from "./comicData.js";
 import { updateThemeButton } from "./theme.js";
@@ -199,8 +200,10 @@ export async function frontComicDetail() {
         const key = getBookmarkKey();
 
         if (!key) {
-            alert("Silakan login terlebih dahulu untuk menggunakan bookmark.");
-            window.location.href = "login.html";
+            showActionNotice("Login diperlukan", "Silakan login terlebih dahulu untuk menggunakan bookmark.", "warning", 2500);
+            window.setTimeout(() => {
+                window.location.href = "login.html";
+            }, 900);
             return;
         }
 

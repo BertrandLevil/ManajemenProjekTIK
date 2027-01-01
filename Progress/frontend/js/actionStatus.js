@@ -8,6 +8,8 @@ const STATUS_STYLE = `
 .comicid-status-toast.is-visible { opacity: 1; transform: translateY(0); }
 .comicid-status-icon { flex: 0 0 21px; width: 21px; height: 21px; display: grid; place-items: center; border-radius: 50%; font-weight: 800; }
 .comicid-status-toast.is-loading .comicid-status-icon { color: #2563eb; background: #dbeafe; }
+.comicid-status-toast.is-info .comicid-status-icon { color: #1d4ed8; background: #dbeafe; }
+.comicid-status-toast.is-warning .comicid-status-icon { color: #b45309; background: #fef3c7; }
 .comicid-status-toast.is-success .comicid-status-icon { color: #15803d; background: #dcfce7; }
 .comicid-status-toast.is-error .comicid-status-icon { color: #b91c1c; background: #fee2e2; }
 .comicid-status-toast strong { display: block; margin-bottom: 1px; font-size: 13px; }
@@ -41,9 +43,10 @@ export function clearActionStatuses() {
 function createStatus(title, detail, state = 'loading') {
     const toast = document.createElement('div');
     toast.className = `comicid-status-toast is-${state}`;
+    toast.setAttribute('role', state === 'error' ? 'alert' : 'status');
     const icon = document.createElement('div');
     icon.className = 'comicid-status-icon';
-    icon.textContent = state === 'loading' ? '…' : state === 'success' ? '✓' : '!';
+    icon.textContent = state === 'loading' ? '…' : state === 'success' ? '✓' : state === 'info' ? 'i' : '!';
     const content = document.createElement('div');
     const heading = document.createElement('strong');
     heading.textContent = title;
@@ -54,6 +57,15 @@ function createStatus(title, detail, state = 'loading') {
     getStatusHost().appendChild(toast);
     requestAnimationFrame(() => toast.classList.add('is-visible'));
     return { toast, icon, heading, description };
+}
+
+export function showActionNotice(title, detail, state = 'info', duration = 3500) {
+    const status = createStatus(title, detail, state);
+    window.setTimeout(() => {
+        status.toast.classList.remove('is-visible');
+        window.setTimeout(() => status.toast.remove(), 220);
+    }, duration);
+    return status;
 }
 
 function finishStatus(status, title, detail, state) {
@@ -109,6 +121,7 @@ async function responseIndicatesFailure(response) {
 }
 
 export function installActionStatus() {
+    window.comicIdNotify = showActionNotice;
     if (window.__comicIdActionStatusInstalled || typeof window.fetch !== 'function') return;
     window.__comicIdActionStatusInstalled = true;
     const originalFetch = window.fetch.bind(window);

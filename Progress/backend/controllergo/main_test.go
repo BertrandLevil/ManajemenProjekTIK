@@ -1238,6 +1238,14 @@ func TestControllerStatusSuite(t *testing.T) {
 		a.Assert(rec.Code == http.StatusOK || rec.Code == http.StatusServiceUnavailable || rec.Code == http.StatusInternalServerError, "rekomendasi komik")
 	})
 
+	tracker.Run("controller rekomendasi mengembalikan kosong jika pengguna belum memiliki histori baca", func(a *AssertionTracker) {
+		ctrl := NewRekomendasiController()
+		items, mode, err := ctrl.RequestRecommendation(0, 5)
+		a.Assert(err == nil, "tidak boleh error untuk user tanpa histori")
+		a.AssertEqual("empty", mode, "mode harus empty saat histori kosong")
+		a.AssertEqual(0, len(items), "daftar rekomendasi harus kosong saat belum membaca komik")
+	})
+
 	tracker.Run("controller rekomendasi menolak pencarian komik serupa dengan id komik tidak valid", func(a *AssertionTracker) {
 		ctrl := NewRekomendasiController()
 		items, err := ctrl.AmbilKomikSerupa(0, 4)
